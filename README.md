@@ -1,0 +1,79 @@
+# fcitx5-greidview-niri
+
+给 Fedora 上的 Fcitx5 Classic UI 加一个适合 Niri 的卷轴候选窗。它使用 Fcitx5 已有的 Rime 引擎和候选列表。
+
+A scrollable Classic UI candidate grid for Fcitx5 on Fedora and Niri. The repository ships a source patch against Fcitx5 5.1.21.
+
+![长句自动换行和六列候选](screenshots/wrapped-candidate.png)
+
+![高亮行的六个数字快捷键](screenshots/active-row.png)
+
+*截图来自隔离的 X11 测试会话，词条来自临时测试词表。*
+
+## 行为
+
+- 卷轴默认展开。候选区按内容增高，最多六个基准行高，每行最多六项。长句可以换行，并且只占一个序号。
+- 候选字号为 32 磅。列宽按字体实测宽度计算。短词按列排布，长词可占多列。
+- 四个方向键移动高亮。数字键选择高亮所在行的对应候选；换行后从 1 编号。空格上屏高亮项，也可以用鼠标点击。
+- 候选窗即刻增高，大幅收缩延迟约 180 毫秒。达到高度上限后，当前组字期间的一行以内高度回落会暂时保留，以减少在屏幕边缘反复翻转。Niri 仍负责原生 Wayland 候选窗的定位。
+
+## 在 Fedora 43 上构建
+
+这个补丁以 Fcitx5 **5.1.21** 为基准。用与已安装的 Fcitx5 对应的源码构建 Classic UI，升级 Fcitx5 后先确认补丁和插件的兼容性。
+
+```bash
+rpm -q fcitx5
+sudo dnf install git gcc-c++ cmake ninja-build extra-cmake-modules gettext \
+  patchelf wayland-devel wayland-protocols-devel plasma-wayland-protocols-devel \
+  cairo-devel pango-devel glib2-devel gdk-pixbuf2-devel libxcb-devel \
+  xcb-util-devel xcb-util-wm-devel xcb-util-keysyms-devel xcb-imdkit-devel \
+  libxkbfile-devel libxkbcommon-devel libxkbcommon-x11-devel expat-devel \
+  libuuid-devel systemd-devel json-devel iso-codes-devel \
+  xkeyboard-config-devel dbus-devel
+
+patch_file="$PWD/fcitx5-5.1.21-classicui-candidate-grid.patch"
+git clone --depth 1 --branch 5.1.21 --recurse-submodules \
+  https://github.com/fcitx/fcitx5.git fcitx5-5.1.21
+cd fcitx5-5.1.21
+git apply --check "$patch_file"
+git apply "$patch_file"
+
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+  -DCMAKE_INSTALL_LIBDIR="$(rpm --eval '%{_lib}')" \
+  -DENABLE_TEST=OFF -DENABLE_TESTING_ADDONS=OFF \
+  -DENABLE_ENCHANT=OFF -DENABLE_EMOJI=OFF -DBUILD_SPELL_DICT=OFF
+cmake --build build --target classicui --parallel
+```
+
+## 启用
+
+将这个选项添加到 `~/.config/fcitx5/conf/classicui.conf` 开头。若已有同名选项，改掉现有值即可。
+
+```ini
+ExpandableCandidates=True
+```
+
+从构建目录的上一级（Fcitx5 源码根目录）安装到用户目录，然后重启输入法。
+
+```bash
+addon_dir="$HOME/.local/lib/fcitx5-grid/5.1.21"
+system_addon_dir="$(rpm --eval '%{_libdir}')/fcitx5"
+install -Dm755 build/bin/libclassicui.so "$addon_dir/libclassicui.so"
+patchelf --remove-rpath "$addon_dir/libclassicui.so"
+FCITX_ADDON_DIRS="$addon_dir:$system_addon_dir" fcitx5 -r -d -u classicui
+```
+
+如需随 Niri 登录加载，在 `~/.config/niri/config.kdl` 中把原有的 Fcitx5 启动项改为下面这条。如果此前没有启动项，则添加这一条。将 `/home/USER` 替换为你的主目录，系统插件目录用上一步的实际值。
+
+```kdl
+spawn-at-startup "env" "FCITX_ADDON_DIRS=/home/USER/.local/lib/fcitx5-grid/5.1.21:/usr/lib64/fcitx5" "/usr/bin/fcitx5" "-r" "-u" "classicui"
+```
+
+如果也会通过应用启动器直接运行 `fcitx5`，可将相同的 `FCITX_ADDON_DIRS` 写入 Niri 的 `environment { … }` 块，让启动器继承插件路径。
+
+要恢复系统候选窗，将 `ExpandableCandidates` 改为 `False`，去掉上面添加的启动环境设置，再执行 `env -u FCITX_ADDON_DIRS fcitx5 -r -d`。
+
+## 来源与许可
+
+补丁基于 [Fcitx5 5.1.21](https://github.com/fcitx/fcitx5/tree/5.1.21) 的 Classic UI，卷轴交互参考 [Fcitx5 WebView](https://github.com/fcitx-contrib/fcitx5-webview/blob/1c833c28c9292e384c4c2beb87bfd5b7fdd6d094/page/scroll.ts)。补丁采用 [LGPL-2.1-or-later](LICENSE)。

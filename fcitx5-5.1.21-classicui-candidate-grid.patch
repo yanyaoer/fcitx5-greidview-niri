@@ -1,0 +1,877 @@
+diff --git a/src/ui/classic/classicui.h b/src/ui/classic/classicui.h
+index 5c37452..71974d7 100644
+--- a/src/ui/classic/classicui.h
++++ b/src/ui/classic/classicui.h
+@@ -119,6 +119,9 @@ FCITX_CONFIGURATION(
+     ClassicUIConfig,
+     Option<bool> verticalCandidateList{this, "Vertical Candidate List",
+                                        _("Vertical Candidate List"), false};
++    Option<bool> expandableCandidates{this, "ExpandableCandidates",
++                                      _("Show an expandable candidate grid"),
++                                      false};
+     Option<bool> useWheelForPaging{
+         this, "WheelForPaging", _("Use mouse wheel to go to prev or next page"),
+         true};
+diff --git a/src/ui/classic/inputwindow.cpp b/src/ui/classic/inputwindow.cpp
+index 7527556..152d6a4 100644
+--- a/src/ui/classic/inputwindow.cpp
++++ b/src/ui/classic/inputwindow.cpp
+@@ -11,7 +11,9 @@
+ #include <cstdint>
+ #include <functional>
+ #include <initializer_list>
++#include <iterator>
+ #include <limits>
++#include <stdexcept>
+ #include <string>
+ #include <tuple>
+ #include <utility>
+@@ -30,10 +32,12 @@
+ #include <yoga/YGNodeLayout.h>
+ #include <yoga/YGNodeStyle.h>
+ #include "fcitx-utils/color.h"
++#include "fcitx-utils/i18n.h"
+ #include "fcitx-utils/log.h"
+ #include "fcitx-utils/rect.h"
+ #include "fcitx-utils/textformatflags.h"
+ #include "fcitx/candidatelist.h"
++#include "fcitx/event.h"
+ #include "fcitx/inputmethodentry.h"
+ #include "fcitx/inputpanel.h"
+ #include "fcitx/instance.h"
+@@ -48,6 +52,18 @@ namespace fcitx::classicui {
+ 
+ namespace {
+ 
++constexpr int gridColumns = 6;
++constexpr int gridFontPoints = 32;
++constexpr unsigned int gridToggleMinWidth = 170;
++constexpr int gridMaxRows = 6;
++constexpr uint64_t gridShrinkDelay = 180000; // Microseconds.
++constexpr int gridPadding = 8;
++
++bool hit(const Rect &rect, int x, int y) {
++    return x >= rect.left() && x < rect.right() && y >= rect.top() &&
++           y < rect.bottom();
++}
++
+ auto newPangoLayout(PangoContext *context) {
+     GObjectUniquePtr<PangoLayout> ptr(pango_layout_new(context));
+     pango_layout_set_single_paragraph_mode(ptr.get(), false);
+@@ -171,6 +187,9 @@ InputWindow::InputWindow(ClassicUI *parent) : parent_(parent) {
+     YGNodeInsertChild(auxDownNode_.get(), auxDownTextNode_.get(), 0);
+ 
+     YGNodeInsertChild(lowerNode_.get(), candidatesNode_.get(), 1);
++    gridKeyHandler_ = parent_->instance()->watchEvent(
++        EventType::InputContextKeyEvent, EventWatcherPhase::PreInputMethod,
++        [this](Event &event) { gridKeyEvent(static_cast<KeyEvent &>(event)); });
+ }
+ 
+ void InputWindow::insertAttr(PangoAttrList *attrList, TextFormatFlags format,
+@@ -343,6 +362,9 @@ std::pair<int, int> InputWindow::update(InputContext *inputContext) {
+     if ((parent_->suspended() &&
+          parent_->instance()->currentUI() != "kimpanel") ||
+         !inputContext) {
++        resetCandidateGrid();
++        gridList_.reset();
++        canExpandCandidates_ = false;
+         visible_ = false;
+         return {0, 0};
+     }
+@@ -357,6 +379,25 @@ std::pair<int, int> InputWindow::update(InputContext *inputContext) {
+     // | candidate 3
+     auto *instance = parent_->instance();
+     auto &inputPanel = inputContext->inputPanel();
++    const auto list = inputPanel.candidateList();
++    const auto previousList = gridList_.lock();
++    const bool newComposition =
++        inputContext_.get() != inputContext || !canExpandCandidates_;
++    if (newComposition) {
++        resetGridCanvasHeight();
++    }
++    if (newComposition || previousList != list) {
++        clearGridLayout();
++        gridOffset_ = 0;
++        gridHovered_ = gridSelected_ = -1;
++
++        gridToggle_ = Rect();
++        gridCells_.clear();
++        gridList_ = list;
++    }
++    if (inputContext_.get() != inputContext) {
++        gridPressedKeys_.clear();
++    }
+     inputContext_ = inputContext->watch();
+ 
+     cursor_ = -1;
+@@ -445,6 +486,22 @@ std::pair<int, int> InputWindow::update(InputContext *inputContext) {
+         hasNext_ = false;
+     }
+ 
++    canExpandCandidates_ = *parent_->config().expandableCandidates &&
++                           nCandidates_ && list->toBulk();
++    if (!canExpandCandidates_) {
++        resetCandidateGrid();
++    } else {
++        if (newComposition) {
++            candidatesExpanded_ = true;
++        }
++        if (newComposition || previousList != list) {
++            gridEnd_ = list->toBulk()->totalSize();
++            if (gridEnd_ < 0 && list->toPageable() && !hasPrev_ && !hasNext_) {
++                gridEnd_ = list->size();
++            }
++        }
++    }
++
+     visible_ = nCandidates_ ||
+                pango_layout_get_character_count(upperLayout_.get()) ||
+                pango_layout_get_character_count(lowerLayout_.get());
+@@ -501,6 +558,65 @@ std::pair<unsigned int, unsigned int> InputWindow::sizeHint() {
+ 
+     auto width = static_cast<unsigned int>(yogaWidth);
+     auto height = static_cast<unsigned int>(yogaHeight);
++    if (canExpandCandidates_) {
++        const auto *font = pango_context_get_font_description(context_.get());
++        UniqueCPtr<PangoFontDescription, pango_font_description_free>
++            nextGridFont(pango_font_description_copy(font));
++        pango_font_description_set_size(nextGridFont.get(),
++                                        gridFontPoints * PANGO_SCALE);
++        if (!gridFont_ || !pango_font_description_equal(gridFont_.get(),
++                                                        nextGridFont.get())) {
++            clearGridLayout();
++            gridFont_ = std::move(nextGridFont);
++            gridLabelFont_.reset(pango_font_description_copy(gridFont_.get()));
++            pango_font_description_set_size(gridLabelFont_.get(),
++                                            gridFontPoints * PANGO_SCALE / 2);
++        }
++        const auto fontHeight =
++            [this](const PangoFontDescription *description) {
++                auto *metrics = pango_context_get_metrics(
++                    context_.get(), description,
++                    pango_context_get_language(context_.get()));
++                const int height =
++                    PANGO_PIXELS(pango_font_metrics_get_ascent(metrics) +
++                                 pango_font_metrics_get_descent(metrics));
++                pango_font_metrics_unref(metrics);
++                return height;
++            };
++        const int nextHeight = fontHeight(gridFont_.get());
++        if (gridFontHeight_ != nextHeight) {
++            clearGridLayout();
++            gridFontHeight_ = nextHeight;
++        }
++        gridRowHeight_ = gridFontHeight_ + gridPadding;
++        gridToggleHeight_ = std::max(24, fontHeight(font) + gridPadding);
++        width = std::max(width, gridToggleMinWidth);
++        gridTop_ = height + gridToggleHeight_;
++        height = gridTop_ + gridPadding;
++        if (candidatesExpanded_) {
++            prepareGridLayout();
++            const int maxHeight = gridMaxRows * gridRowHeight_;
++            fillGridTo(gridOffset_ + maxHeight);
++            // A complete list can be narrower than the six-column budget.
++            // While more rows can arrive, keep the width stable during scroll.
++            int occupiedWidth = gridLayoutWidth_;
++            if (gridLayoutComplete_ && !gridRows_.empty()) {
++                occupiedWidth = 0;
++                for (const auto &row : gridRows_) {
++                    const auto &last = row.items.back();
++                    occupiedWidth =
++                        std::max(occupiedWidth, last.x + last.width);
++                }
++            }
++            width = std::max(width, static_cast<unsigned int>(occupiedWidth +
++                                                              2 * gridPadding));
++            const int contentHeight =
++                std::min<std::int64_t>(maxHeight, gridHeight());
++            updateGridCanvasHeight(height + contentHeight, height + maxHeight);
++            gridViewportHeight_ = gridCanvasHeight_ - height;
++            height = gridCanvasHeight_;
++        }
++    }
+     return {width, height};
+ }
+ 
+@@ -509,8 +625,13 @@ void InputWindow::paint(cairo_t *cr, unsigned int width, unsigned int height,
+     cairo_scale(cr, scale, scale);
+     auto &theme = parent_->theme();
+     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+-    theme.paint(cr, *theme.inputPanel->background, width, height, /*alpha=*/1.0,
+-                scale);
++    if (candidatesExpanded_) {
++        cairoSetSourceColor(cr, theme.inputPanelBackground());
++        cairo_paint(cr);
++    } else {
++        theme.paint(cr, *theme.inputPanel->background, width, height,
++                    /*alpha=*/1.0, scale);
++    }
+     const auto &margin = *theme.inputPanel->contentMargin;
+     const auto &textMargin = *theme.inputPanel->textMargin;
+     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+@@ -560,7 +681,7 @@ void InputWindow::paint(cairo_t *cr, unsigned int width, unsigned int height,
+     candidateRegions_.reserve(nCandidates_);
+ 
+     // Use yoga-based positioning for candidates
+-    for (size_t i = 0; i < nCandidates_; i++) {
++    for (size_t i = 0; !candidatesExpanded_ && i < nCandidates_; i++) {
+         float labelLeft =
+             absolute<YGNodeLayoutGetLeft>(candidateNodes_[i].label);
+         float labelTop = absolute<YGNodeLayoutGetTop>(candidateNodes_[i].label);
+@@ -594,8 +715,12 @@ void InputWindow::paint(cairo_t *cr, unsigned int width, unsigned int height,
+ 
+         if (*theme.inputPanel->fullWidthHighlight && vertical) {
+             // Last candidate, fill.
+-            highlightWidth = width - *margin.marginLeft - *margin.marginRight -
+-                             *textMargin.marginRight - *textMargin.marginLeft;
++            const auto panelWidth = canExpandCandidates_
++                                        ? YGNodeLayoutGetWidth(rootNode_.get())
++                                        : width;
++            highlightWidth = panelWidth - *margin.marginLeft -
++                             *margin.marginRight - *textMargin.marginRight -
++                             *textMargin.marginLeft;
+         }
+ 
+         const int highlightIndex = highlight();
+@@ -644,7 +769,7 @@ void InputWindow::paint(cairo_t *cr, unsigned int width, unsigned int height,
+ 
+     prevRegion_ = Rect();
+     nextRegion_ = Rect();
+-    if (nCandidates_ && (hasPrev_ || hasNext_)) {
++    if (!candidatesExpanded_ && nCandidates_ && (hasPrev_ || hasNext_)) {
+         const auto &prev = theme.loadAction(*theme.inputPanel->prev);
+         const auto &next = theme.loadAction(*theme.inputPanel->next);
+         if (prev.valid() && next.valid()) {
+@@ -723,11 +848,421 @@ void InputWindow::paint(cairo_t *cr, unsigned int width, unsigned int height,
+         }
+     }
+ 
++    gridToggle_ = Rect();
++    gridCells_.clear();
++
++    if (canExpandCandidates_) {
++        paintCandidateGrid(cr, width, fontHeight);
++    }
++
+     if (classicui_logcategory().checkLogLevel(Debug)) {
+         renderYogaNode(cr, rootNode_.get());
+     }
+ }
+ 
++void InputWindow::resetCandidateGrid() {
++    candidatesExpanded_ = false;
++    resetGridCanvasHeight();
++    clearGridLayout();
++    gridOffset_ = 0;
++    gridEnd_ = -1;
++    gridHovered_ = gridSelected_ = -1;
++
++    gridToggle_ = Rect();
++    gridCells_.clear();
++}
++
++const CandidateWord *InputWindow::gridCandidate(const BulkCandidateList &bulk,
++                                                int index) {
++    if (gridEnd_ >= 0 && index >= gridEnd_) {
++        return nullptr;
++    }
++    try {
++        return &bulk.candidateFromAll(index);
++    } catch (const std::invalid_argument &) {
++        gridEnd_ = index;
++    } catch (const std::out_of_range &) {
++        gridEnd_ = index;
++    }
++    return nullptr;
++}
++
++void InputWindow::paintCandidateGrid(cairo_t *cr, int width, int fontHeight) {
++    const auto list = gridList_.lock();
++    auto *inputContext = inputContext_.get();
++    if (!list || !inputContext ||
++        inputContext->inputPanel().candidateList() != list) {
++        return;
++    }
++    const int left = gridPadding;
++    const int innerWidth = width - 2 * gridPadding;
++    const int toggleTop = gridTop_ - gridToggleHeight_;
++    gridToggle_.setPosition(left, toggleTop)
++        .setSize(innerWidth, gridToggleHeight_);
++
++    auto layout = newPangoLayout(context_.get());
++    pango_layout_set_single_paragraph_mode(layout.get(), true);
++    pango_layout_set_ellipsize(layout.get(), PANGO_ELLIPSIZE_END);
++    const int textInset = gridPadding / 2;
++    int baselineOffset = (gridToggleHeight_ - fontHeight) / 2;
++    auto drawText = [&](const std::string &text, int x, int y, int maxWidth) {
++        pango_layout_set_width(layout.get(), maxWidth * PANGO_SCALE);
++        pango_layout_set_text(layout.get(), text.c_str(), text.size());
++        renderLayout(cr, layout.get(), x, y + baselineOffset);
++    };
++
++    cairo_save(cr);
++    cairoSetSourceColor(cr, parent_->theme().inputPanelText());
++    drawText(candidatesExpanded_ ? _("▴ Collapse candidates")
++                                 : _("▾ Expand candidates"),
++             left + textInset, toggleTop, innerWidth - 2 * textInset);
++    if (!candidatesExpanded_) {
++        cairo_restore(cr);
++        return;
++    }
++
++    const int viewportHeight = gridViewportHeight_;
++    fillGridTo(gridOffset_ + viewportHeight);
++    if (gridLayoutComplete_) {
++        gridOffset_ =
++            std::min(gridOffset_,
++                     std::max<std::int64_t>(0, gridHeight() - viewportHeight));
++    }
++    const Rect viewport(left, gridTop_, left + innerWidth,
++                        gridTop_ + viewportHeight);
++    cairo_rectangle(cr, left, gridTop_, innerWidth, viewportHeight);
++    cairo_clip(cr);
++    pango_layout_set_ellipsize(layout.get(), PANGO_ELLIPSIZE_NONE);
++    pango_layout_set_single_paragraph_mode(layout.get(), false);
++    pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
++
++    const auto &theme = parent_->theme();
++    const auto firstRow = std::ranges::lower_bound(
++        gridRows_, gridOffset_ + 1, {},
++        [](const GridRow &row) { return row.top + row.height; });
++    const auto bottom = gridOffset_ + viewportHeight;
++    if (gridSelected_ < 0 && !gridRows_.empty()) {
++        gridSelected_ = gridRows_.front().items.front().index;
++        if (!hasPrev_ && gridOffset_ == 0 && list->cursorIndex() >= 0) {
++            gridSelected_ = list->cursorIndex();
++        }
++    }
++    const auto numberedRow = selectedGridRow();
++    baselineOffset = textInset;
++    for (auto row = firstRow; row != gridRows_.end() && row->top < bottom;
++         ++row) {
++        const int y = gridTop_ + row->top - gridOffset_;
++        for (const auto &item : row->items) {
++            const int x = left + item.x;
++            const Rect cell(x, y, x + item.width, y + row->height);
++            gridCells_.emplace_back(cell.intersected(viewport), item.index);
++            const bool selected =
++                item.index ==
++                (gridHovered_ >= 0 ? gridHovered_ : gridSelected_);
++            if (selected) {
++                cairoSetSourceColor(
++                    cr, theme.inputPanelHighlightCandidateBackground());
++                cairo_rectangle(cr, x, y, item.width, row->height);
++                cairo_fill(cr);
++            }
++            cairoSetSourceColor(
++                cr, selected ? theme.inputPanelHighlightCandidateText()
++                             : theme.inputPanelText());
++
++            if (row == numberedRow) {
++                const auto number = &item - row->items.data() + 1;
++                pango_layout_set_font_description(layout.get(),
++                                                  gridLabelFont_.get());
++                drawText(std::to_string(number) + ".", x + textInset,
++                         y + gridFontHeight_ / 2, gridLabelWidth_);
++            }
++            pango_layout_set_font_description(layout.get(), gridFont_.get());
++            drawText(item.text, x + textInset + gridLabelWidth_, y,
++                     item.width - 2 * textInset - gridLabelWidth_);
++        }
++    }
++    cairo_restore(cr);
++}
++
++void InputWindow::updateGridCanvasHeight(int height, int maxHeight) {
++    gridCanvasHeight_ = std::min(gridCanvasHeight_, maxHeight);
++    // At the cap, hold the last row's worth of height until the composition
++    // changes substantially. Oscillating across this boundary can otherwise
++    // make the compositor re-position the popup on every keystroke.
++    if (height >= gridCanvasHeight_ ||
++        (gridCanvasHeight_ == maxHeight &&
++         gridCanvasHeight_ - height <= gridRowHeight_)) {
++        gridShrinkTimer_.reset();
++        pendingGridCanvasHeight_ = 0;
++        gridCanvasHeight_ = std::max(gridCanvasHeight_, height);
++        return;
++    }
++    if (gridShrinkTimer_ && pendingGridCanvasHeight_ == height) {
++        return;
++    }
++
++    // Debounce shrink of the entire surface, including the preedit area.
++    pendingGridCanvasHeight_ = height;
++    gridShrinkTimer_ = parent_->instance()->eventLoop().addTimeEvent(
++        CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + gridShrinkDelay, 0,
++        [this](EventSourceTime *, uint64_t) {
++            gridCanvasHeight_ = pendingGridCanvasHeight_;
++            pendingGridCanvasHeight_ = 0;
++            if (auto *ic = inputContext_.get();
++                visible_ && ic && ic->hasFocus()) {
++                ic->updateUserInterface(UserInterfaceComponent::InputPanel);
++            }
++            return true;
++        });
++    gridShrinkTimer_->setOneShot();
++}
++
++void InputWindow::resetGridCanvasHeight() {
++    gridShrinkTimer_.reset();
++    pendingGridCanvasHeight_ = 0;
++    gridCanvasHeight_ = 0;
++    gridViewportHeight_ = 0;
++}
++
++void InputWindow::clearGridLayout() {
++    gridRows_.clear();
++    gridLayoutWidth_ = 0;
++    gridNextIndex_ = 0;
++    gridLayoutComplete_ = false;
++    gridOffset_ = 0;
++}
++
++void InputWindow::prepareGridLayout() {
++    if (gridLayoutWidth_) {
++        return;
++    }
++    auto layout = newPangoLayout(context_.get());
++    pango_layout_set_font_description(layout.get(), gridLabelFont_.get());
++    pango_layout_set_text(layout.get(), "9.", -1);
++    pango_layout_get_pixel_size(layout.get(), &gridLabelWidth_, nullptr);
++    gridLabelWidth_ += gridPadding / 2;
++
++    // Measure a representative full-width character using the same font and
++    // fallback as real candidates. The minimum unit includes its key label.
++    pango_layout_set_font_description(layout.get(), gridFont_.get());
++    pango_layout_set_text(layout.get(), "漢", -1);
++    int characterWidth;
++    pango_layout_get_pixel_size(layout.get(), &characterWidth, nullptr);
++    const int unit = characterWidth + gridLabelWidth_ + 2 * gridPadding;
++    gridLayoutWidth_ = gridColumns * unit;
++}
++
++std::int64_t InputWindow::gridHeight() const {
++    if (gridRows_.empty()) {
++        return 0;
++    }
++    return gridRows_.back().top + gridRows_.back().height;
++}
++
++bool InputWindow::appendGridRow() {
++    const auto list = gridList_.lock();
++    auto *ic = inputContext_.get();
++    if (gridLayoutComplete_ || !list || !ic || !gridLayoutWidth_) {
++        return false;
++    }
++    GridRow row{gridHeight(), gridRowHeight_, {}};
++    auto layout = newPangoLayout(context_.get());
++    pango_layout_set_font_description(layout.get(), gridFont_.get());
++    pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
++    auto *instance = parent_->instance();
++    const int unitWidth = gridLayoutWidth_ / gridColumns;
++    int x = 0;
++    while (row.items.size() < gridColumns &&
++           gridNextIndex_ < std::numeric_limits<int>::max()) {
++        const auto *candidate = gridCandidate(*list->toBulk(), gridNextIndex_);
++        if (!candidate) {
++            gridLayoutComplete_ = true;
++            break;
++        }
++        if (candidate->isPlaceHolder()) {
++            ++gridNextIndex_;
++            continue;
++        }
++        auto text = instance->outputFilter(ic, candidate->text()).toString();
++        const auto comment = instance->outputFilter(ic, candidate->comment());
++        if (!comment.empty()) {
++            text += " " + comment.toString();
++        }
++        pango_layout_set_text(layout.get(), text.c_str(), text.size());
++        pango_layout_set_width(layout.get(), -1);
++        int textWidth;
++        pango_layout_get_pixel_size(layout.get(), &textWidth, nullptr);
++        const int extra = gridPadding + gridLabelWidth_;
++        const auto measured = static_cast<std::int64_t>(textWidth) + extra;
++        const int units = std::min<std::int64_t>(
++            gridColumns, (measured + unitWidth - 1) / unitWidth);
++        const int width =
++            units == gridColumns ? gridLayoutWidth_ : units * unitWidth;
++        if (x + width > gridLayoutWidth_) {
++            break;
++        }
++        pango_layout_set_width(layout.get(), (width - extra) * PANGO_SCALE);
++        int textHeight;
++        pango_layout_get_pixel_size(layout.get(), nullptr, &textHeight);
++        row.height = std::max(row.height, textHeight + gridPadding);
++        row.items.push_back({gridNextIndex_++, x, width, std::move(text)});
++        x += width;
++    }
++
++    if (row.items.empty()) {
++        gridLayoutComplete_ = true;
++        return false;
++    }
++    // When another candidate starts a new row, let the last item of the
++    // previous row occupy the remaining columns. Leave an incomplete final
++    // row at its measured width.
++    if (!gridLayoutComplete_ && (gridEnd_ < 0 || gridNextIndex_ < gridEnd_)) {
++        row.items.back().width += gridLayoutWidth_ - x;
++    }
++    gridRows_.push_back(std::move(row));
++    return true;
++}
++
++void InputWindow::fillGridTo(std::int64_t bottom) {
++    while (gridHeight() < bottom && appendGridRow()) {
++    }
++}
++
++bool InputWindow::scrollCandidateGrid(int pixels) {
++    if (!candidatesExpanded_ || gridCells_.empty()) {
++        return false;
++    }
++    const auto next = std::max<std::int64_t>(
++        0, gridOffset_ + std::clamp(pixels, -gridRowHeight_, gridRowHeight_));
++    const int viewportHeight = gridViewportHeight_;
++    fillGridTo(next + viewportHeight);
++    const auto offset = std::min(
++        next, std::max<std::int64_t>(0, gridHeight() - viewportHeight));
++    if (offset == gridOffset_) {
++        return false;
++    }
++    gridOffset_ = offset;
++    gridHovered_ = -1;
++    return true;
++}
++
++std::vector<InputWindow::GridRow>::const_iterator
++InputWindow::selectedGridRow() const {
++    if (gridSelected_ < 0) {
++        return gridRows_.end();
++    }
++    return std::ranges::lower_bound(
++        gridRows_, gridSelected_, {},
++        [](const GridRow &row) { return row.items.back().index; });
++}
++
++void InputWindow::gridKeyEvent(KeyEvent &event) {
++    auto *ic = event.inputContext();
++    if (inputContext_.get() != ic) {
++        return;
++    }
++    const auto key = event.key().sym();
++    if (event.isRelease()) {
++        if (gridPressedKeys_.erase(key)) {
++            event.filterAndAccept();
++        }
++        return;
++    }
++    const auto list = gridList_.lock();
++    if (!visible_ || !candidatesExpanded_ || !list || event.key().states() ||
++        ic->inputPanel().candidateList() != list || gridSelected_ < 0) {
++        return;
++    }
++
++    if (key == FcitxKey_Left || key == FcitxKey_Right || key == FcitxKey_Up ||
++        key == FcitxKey_Down) {
++        const auto current = selectedGridRow();
++        if (current != gridRows_.end()) {
++            const auto rowIndex = current - gridRows_.begin();
++            const auto &items = current->items;
++            const auto selected = std::ranges::lower_bound(
++                items, gridSelected_, {}, &GridItem::index);
++            int nextRow = rowIndex;
++            int nextCol = selected - items.begin();
++            const bool vertical = key == FcitxKey_Up || key == FcitxKey_Down;
++            if (vertical) {
++                nextRow += key == FcitxKey_Up ? -1 : 1;
++            } else {
++                nextCol += key == FcitxKey_Left ? -1 : 1;
++                if (nextCol < 0) {
++                    --nextRow;
++                } else if (static_cast<size_t>(nextCol) == items.size()) {
++                    ++nextRow;
++                    nextCol = 0;
++                }
++            }
++
++            const int left = selected->x;
++            const int midpoint = left + selected->width / 2;
++            if (nextRow >= 0 &&
++                static_cast<size_t>(nextRow) == gridRows_.size()) {
++                appendGridRow();
++            }
++            if (nextRow >= 0 &&
++                static_cast<size_t>(nextRow) < gridRows_.size()) {
++                const auto &row = gridRows_[nextRow];
++                const GridItem *target;
++                if (vertical) {
++                    const auto last = std::prev(row.items.end());
++                    auto item = row.items.begin();
++                    while (item != last && item->x + item->width <= left) {
++                        ++item;
++                    }
++                    if (item != last && item->x + item->width <= midpoint &&
++                        item->x + item->width - left <= left - item->x) {
++                        ++item;
++                    }
++                    target = &*item;
++                } else {
++                    target =
++                        nextCol < 0 ? &row.items.back() : &row.items[nextCol];
++                }
++                gridSelected_ = target->index;
++                gridHovered_ = -1;
++                const int height = gridViewportHeight_;
++                if (row.top < gridOffset_ || row.height > height) {
++                    gridOffset_ = row.top;
++                } else {
++                    gridOffset_ =
++                        std::max(gridOffset_, row.top + row.height - height);
++                }
++                fillGridTo(gridOffset_ + height);
++                ic->updateUserInterface(UserInterfaceComponent::InputPanel);
++            }
++        }
++        gridPressedKeys_.insert(key);
++        event.filterAndAccept();
++        return;
++    }
++
++    int index = -1;
++    if (key >= FcitxKey_1 && key <= FcitxKey_9) {
++        const auto row = selectedGridRow();
++        const auto offset = static_cast<size_t>(key - FcitxKey_1);
++        if (row != gridRows_.end() && offset < row->items.size()) {
++            index = row->items[offset].index;
++        } else {
++            gridPressedKeys_.insert(key);
++            event.filterAndAccept();
++            return;
++        }
++    } else if (key == FcitxKey_space) {
++        index = gridSelected_;
++    }
++    if (index >= 0) {
++        if (const auto *candidate = gridCandidate(*list->toBulk(), index)) {
++            gridPressedKeys_.insert(key);
++            event.filterAndAccept();
++            candidate->select(ic);
++        }
++    }
++}
++
+ void InputWindow::click(int x, int y) {
+     auto *inputContext = inputContext_.get();
+     if (!inputContext) {
+@@ -737,6 +1272,31 @@ void InputWindow::click(int x, int y) {
+     if (!candidateList) {
+         return;
+     }
++    if (canExpandCandidates_ && gridList_.lock() == candidateList) {
++        if (hit(gridToggle_, x, y)) {
++            candidatesExpanded_ = !candidatesExpanded_;
++            resetGridCanvasHeight();
++            gridOffset_ = 0;
++            gridHovered_ = gridSelected_ = -1;
++
++            gridToggle_ = Rect();
++            gridCells_.clear();
++            inputContext->updateUserInterface(
++                UserInterfaceComponent::InputPanel);
++            return;
++        }
++        if (candidatesExpanded_) {
++            for (const auto &[region, index] : gridCells_) {
++                if (hit(region, x, y)) {
++                    if (const auto *candidate =
++                            gridCandidate(*candidateList->toBulk(), index)) {
++                        candidate->select(inputContext);
++                    }
++                    return;
++                }
++            }
++        }
++    }
+     if (auto *pageable = candidateList->toPageable()) {
+         if (pageable->hasPrev() && prevRegion_.contains(x, y)) {
+             pageable->prev();
+@@ -764,6 +1324,15 @@ void InputWindow::click(int x, int y) {
+ }
+ 
+ void InputWindow::wheel(bool up) {
++    if (candidatesExpanded_) {
++        if (scrollCandidateGrid(up ? -gridRowHeight_ : gridRowHeight_)) {
++            if (auto *inputContext = inputContext_.get()) {
++                inputContext->updateUserInterface(
++                    UserInterfaceComponent::InputPanel);
++            }
++        }
++        return;
++    }
+     if (!*parent_->config().useWheelForPaging) {
+         return;
+     }
+@@ -811,6 +1380,13 @@ int InputWindow::highlight() const {
+ }
+ 
+ bool InputWindow::hover(int x, int y) {
++    if (candidatesExpanded_) {
++        auto cell = std::ranges::find_if(gridCells_, [x, y](const auto &item) {
++            return hit(item.first, x, y);
++        });
++        const int hovered = cell == gridCells_.end() ? -1 : cell->second;
++        return std::exchange(gridHovered_, hovered) != hovered;
++    }
+     bool needRepaint = false;
+ 
+     bool prevHovered = false;
+@@ -900,7 +1476,8 @@ void InputWindow::updateYogaLayout() {
+ 
+     // Configure and add lower node if it has content
+     bool hasAuxDown = pango_layout_get_character_count(lowerLayout_.get()) > 0;
+-    bool hasLowerContent = hasAuxDown || nCandidates_ > 0;
++    bool hasLowerContent =
++        hasAuxDown || (!candidatesExpanded_ && nCandidates_ > 0);
+     YGNodeStyleSetDisplay(lowerNode_.get(),
+                           hasLowerContent ? YGDisplayFlex : YGDisplayNone);
+     YGNodeStyleSetDisplay(auxDownNode_.get(),
+@@ -923,7 +1500,7 @@ void InputWindow::updateYogaLayout() {
+     }
+ 
+     // Add candidates node if there are candidates
+-    if (nCandidates_ > 0) {
++    if (!candidatesExpanded_ && nCandidates_ > 0) {
+         // Configure candidates node based on layout hint
+         bool vertical = parent_->config().verticalCandidateList.value();
+         if (layoutHint_ == CandidateLayoutHint::Vertical) {
+@@ -1005,7 +1582,7 @@ void InputWindow::updateYogaLayout() {
+     }
+     YGNodeStyleSetDisplay(buttonNode_.get(), YGDisplayNone);
+     // Add prev/next button widths if needed
+-    if (nCandidates_ && (hasPrev_ || hasNext_)) {
++    if (!candidatesExpanded_ && nCandidates_ && (hasPrev_ || hasNext_)) {
+         const auto &prev = theme.loadAction(*theme.inputPanel->prev);
+         const auto &next = theme.loadAction(*theme.inputPanel->next);
+         if (prev.valid() && next.valid()) {
+diff --git a/src/ui/classic/inputwindow.h b/src/ui/classic/inputwindow.h
+index 23d5451..bb5dacb 100644
+--- a/src/ui/classic/inputwindow.h
++++ b/src/ui/classic/inputwindow.h
+@@ -8,9 +8,12 @@
+ #define _FCITX_UI_CLASSIC_INPUTWINDOW_H_
+ 
+ #include <cstddef>
++#include <cstdint>
+ #include <functional>
+ #include <initializer_list>
++#include <memory>
+ #include <string>
++#include <unordered_set>
+ #include <utility>
+ #include <vector>
+ #include <cairo.h>
+@@ -23,6 +26,7 @@
+ #include <yoga/YGConfig.h>
+ #include <yoga/YGNode.h>
+ #include <yoga/Yoga.h>
++#include "fcitx-utils/event.h"
+ #include "fcitx-utils/macros.h"
+ #include "fcitx-utils/misc.h"
+ #include "fcitx-utils/rect.h"
+@@ -30,6 +34,7 @@
+ #include "fcitx-utils/trackableobject.h"
+ #include "fcitx/candidatelist.h"
+ #include "fcitx/inputcontext.h"
++#include "fcitx/instance.h"
+ #include "fcitx/text.h"
+ #include "common.h"
+ 
+@@ -107,6 +112,8 @@ public:
+     bool hover(int x, int y);
+     void click(int x, int y);
+     void wheel(bool up);
++    bool candidatesExpanded() const { return candidatesExpanded_; }
++    bool scrollCandidateGrid(int pixels);
+ 
+ protected:
+     enum class TextType { Label, Regular, Comment };
+@@ -162,6 +169,59 @@ protected:
+ 
+ private:
+     std::pair<unsigned int, unsigned int> sizeHint();
++    void resetCandidateGrid();
++    void gridKeyEvent(KeyEvent &event);
++    void paintCandidateGrid(cairo_t *cr, int width, int fontHeight);
++    const CandidateWord *gridCandidate(const BulkCandidateList &bulk,
++                                       int index);
++
++    struct GridItem {
++        int index;
++        int x;
++        int width;
++        std::string text;
++    };
++    struct GridRow {
++        std::int64_t top;
++        int height;
++        std::vector<GridItem> items;
++    };
++    void clearGridLayout();
++    void updateGridCanvasHeight(int height, int maxHeight);
++    void resetGridCanvasHeight();
++    void prepareGridLayout();
++    bool appendGridRow();
++    void fillGridTo(std::int64_t bottom);
++    std::int64_t gridHeight() const;
++    std::vector<GridRow>::const_iterator selectedGridRow() const;
++
++    std::weak_ptr<CandidateList> gridList_;
++    std::vector<GridRow> gridRows_;
++    int gridLayoutWidth_ = 0;
++    int gridNextIndex_ = 0;
++    int gridLabelWidth_ = 0;
++    bool gridLayoutComplete_ = false;
++    UniqueCPtr<PangoFontDescription, pango_font_description_free>
++        gridLabelFont_;
++    bool canExpandCandidates_ = false;
++    bool candidatesExpanded_ = false;
++    std::int64_t gridOffset_ = 0;
++    int gridEnd_ = -1;
++    UniqueCPtr<PangoFontDescription, pango_font_description_free> gridFont_;
++    int gridFontHeight_ = 0;
++    int gridRowHeight_ = 0;
++    int gridToggleHeight_ = 0;
++    int gridViewportHeight_ = 0;
++    int gridCanvasHeight_ = 0;
++    int pendingGridCanvasHeight_ = 0;
++    std::unique_ptr<EventSourceTime> gridShrinkTimer_;
++    int gridTop_ = 0;
++    Rect gridToggle_;
++    std::vector<std::pair<Rect, int>> gridCells_;
++    int gridHovered_ = -1;
++    int gridSelected_ = -1;
++    std::unordered_set<KeySym> gridPressedKeys_;
++    std::unique_ptr<HandlerTableEntry<EventHandler>> gridKeyHandler_;
+ 
+     using YGNodePtr = fcitx::UniqueCPtr<YGNode, YGNodeFree>;
+     YGNodePtr rootNode_;
+diff --git a/src/ui/classic/waylandinputwindow.cpp b/src/ui/classic/waylandinputwindow.cpp
+index b0570e5..6e9fb40 100644
+--- a/src/ui/classic/waylandinputwindow.cpp
++++ b/src/ui/classic/waylandinputwindow.cpp
+@@ -71,6 +71,14 @@ WaylandInputWindow::WaylandInputWindow(WaylandUI *ui)
+             return;
+         }
+         scroll_ += value;
++        if (candidatesExpanded()) {
++            const int pixels = scroll_ / 256;
++            scroll_ %= 256;
++            if (scrollCandidateGrid(pixels)) {
++                repaint();
++            }
++            return;
++        }
+         bool triggered = false;
+         while (scroll_ >= 2560) {
+             scroll_ -= 2560;
