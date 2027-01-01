@@ -24,6 +24,8 @@ curl -fsSL https://raw.githubusercontent.com/yanyaoer/fcitx5-greidview-niri/inst
 
 首次安装主程序和 HL 拼音，以后只升级有新版本的主包、HL 和已安装的其他算法包。安装器从本仓库选择同一发行版系列、构建目标不高于本机的最新稳定包，同版本优先匹配本机。较新系统会复用旧目标包，实际兼容性由本机依赖与运行库决定。安装器校验 SHA-256、包名、架构和版本，然后使用 DNF 或 APT 安装。不会降级。安装或升级后，在图形会话启动卷轴输入法，接管当前 Fcitx 实例。不会改写已有的卷轴配置或 Niri 启动项。
 
+遇到 GitHub 匿名限流时，先用普通用户执行 `gh auth login --hostname github.com`。已登录时直接运行上面的命令，无需复制令牌。安装器优先用 `gh api` 获取版本和下载附件，支持 gh 钥匙串或其环境变量。命令本身不要加 sudo，安装软件包时会单独申请权限。没有可用的 gh 时先尝试公开 API，遇到 403 或 429 会读取本仓库的备用发布索引。备用索引可能滞后。
+
 想先审阅脚本，可下载附件 `install.sh` 和 `install.sh.sha256`，再执行：
 
 ```bash
@@ -110,3 +112,6 @@ spawn-at-startup "env" "FCITX_ADDON_DIRS=/home/USER/.local/lib/fcitx5-grid/5.1.2
 ## 来源与许可
 
 补丁基于 [Fcitx5 5.1.21](https://github.com/fcitx/fcitx5/tree/5.1.21) 的 Classic UI，卷轴交互参考 [Fcitx5 WebView](https://github.com/fcitx-contrib/fcitx5-webview/blob/1c833c28c9292e384c4c2beb87bfd5b7fdd6d094/page/scroll.ts)。补丁采用 [LGPL-2.1-or-later](LICENSE)。
+
+
+维护者发布新包时同步更新 installer 分支的 `release-index.json`。只写已发布稳定版的 tag_name、draft、prerelease 和安装包元数据（id、name、size、digest、state）。保留各发行版和各独立算法的最新可用版本，不包含登录信息。

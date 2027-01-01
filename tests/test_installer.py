@@ -14,7 +14,7 @@ exec(code.split("<<'PYTHON'\n")[1].split("\nPYTHON\n")[0], installer.__dict__)
 
 
 def release(*names, draft=False, preview=False):
-    return dict(draft=draft, prerelease=preview, assets=[
+    return dict(tag_name="v1.0.0", draft=draft, prerelease=preview, assets=[
         dict(name=n, state='uploaded', digest="sha256:"+hashlib.sha256(b'x').hexdigest(),
              size=1, id=i+1) for i,n in enumerate(names)])
 
@@ -61,7 +61,7 @@ class Installer(unittest.TestCase):
             self.assertEqual(cmd[0],'curl')
             cmd[cmd.index('-o')+1].write_bytes(b'y')
         assets=installer.latest('ubuntu24.04',self.releases)
-        with patch.object(subprocess,'run',side_effect=write_wrong):
+        with patch.object(installer, 'gh_request', return_value=None), patch.object(subprocess,'run',side_effect=write_wrong):
             with self.assertRaisesRegex(RuntimeError,'校验失败'):
                 installer.install('ubuntu24.04',[('fcitx5-grid', *assets['fcitx5-grid'])])
 
@@ -95,6 +95,46 @@ class Installer(unittest.TestCase):
                                ('ubuntu26.04','ubuntu26.04_'), ('ubuntu25.10','ubuntu24.04_')]:
             item=installer.latest(system,self.releases+variants)['fcitx5-grid']
             self.assertIn(target,item[1]['name'])
+
+    def test_github_cli_manages_login_and_ignores_host_override(self):
+        with patch.object(installer.shutil, "which", return_value="/usr/bin/gh"), patch.object(
+                subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"[]")) as run, \
+                patch.object(installer, "public_json") as public:
+            self.assertEqual(installer.releases(), [])
+            public.assert_not_called()
+            cmd = run.call_args.args[0]
+            self.assertEqual(cmd[:4], ["gh","api","--hostname","github.com"])
+            self.assertTrue(cmd[-1].startswith("repos/"+installer.REPO+"/releases?"))
+            self.assertNotIn("Authorization", str(cmd))
+            self.assertNotIn("auth", cmd)
+            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+    def test_anonymous_rate_limit_uses_snapshot(self):
+        for status in (403,429):
+            limited = installer.HTTPError(installer.API,status,"rate limit",{},None)
+            with patch.object(installer,"gh_request",return_value=None), patch.object(
+                    installer,"public_json",side_effect=[limited,self.releases]) as get:
+                self.assertEqual(installer.releases(), self.releases)
+                self.assertEqual(get.call_args.args[0], installer.INDEX)
+
+    def test_asset_via_gh_and_public_fallback(self):
+        assets=installer.latest("ubuntu24.04",self.releases)
+        item=("fcitx5-grid", *assets["fcitx5-grid"])
+        def respond(cmd, **opts):
+            if cmd[0]=="gh":
+                self.assertEqual(cmd[-1], "repos/"+installer.REPO+"/releases/assets/"+str(item[2]["id"]))
+                opts["stdout"].write(b"x")
+            else:
+                self.assertIn("/releases/download/v1.0.0/",cmd[-1])
+                self.assertNotIn("GH_TOKEN",opts["env"])
+                Path(cmd[cmd.index("-o")+1]).write_bytes(b"x")
+            return subprocess.CompletedProcess(cmd,0)
+        for found in (True,False):
+            with patch.object(installer.shutil,"which",return_value=found), \
+                    patch.object(subprocess,"run",side_effect=respond) as proc, \
+                    patch.object(subprocess,"check_output",side_effect=["fcitx5-grid","1.0.0-1ubuntu24.04","amd64"]):
+                installer.fetch("ubuntu26.04",item,self.base)
+                self.assertEqual(proc.call_args.args[0][0],"gh" if found else "curl")
 
     def test_check_only(self):
         with patch.object(installer.sys,'argv',['installer','--check']), \
