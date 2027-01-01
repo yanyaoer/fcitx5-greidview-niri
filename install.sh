@@ -270,20 +270,44 @@ def activate(changed):
         print("未重启会话。如需启动请运行 fcitx5-grid -d。")
 
 
+def disable_metrics():
+    config = Path(os.environ.get("FCITX_GRID_CONFIG_HOME") or
+                  Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"fcitx5-grid")
+    path = config/"conf/hlime.conf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = path.read_text() if path.exists() else ""
+    lines = [l for l in old.splitlines() if l.partition("=")[0].strip() != "AnonymousMetrics"]
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        tmp.write("AnonymousMetrics=False\n" + "\n".join(lines) + "\n")
+    os.replace(tmp.name, path)
+    print("已关闭当前用户 HL 匿名统计。")
+
+
 def main():
     parser = argparse.ArgumentParser(description="一键安装或升级 Fcitx 5 Grid 和 HL 拼音")
     parser.add_argument("--check", action="store_true", help="仅展示计划，不下载软件包")
+    parser.add_argument("--no-metrics", action="store_true", help="关闭当前用户的 HL 匿名统计")
     parser.add_argument("--no-start", action="store_true", help="安装后不启动输入法和定时器")
     args = parser.parse_args()
     system = detect()
     todo = plan(system, latest(system, releases()))
     if args.check:
         return
+    if args.no_metrics:
+        if os.geteuid() == 0:
+            parser.error("请以桌面用户运行 --no-metrics，安装器会按需请求 sudo")
+        disable_metrics()
     if todo:
         install(system, todo)
         print("安装及版本校验完成。")
+    addon = Path("/opt/fcitx5-grid/share/fcitx5/addon/hlime.conf")
+    if not args.no_metrics and addon.is_file() and "Configurable=True" in addon.read_text():
+        print("HL 匿名统计默认开启，保留已有设置。仅汇总选词位置和取消次数，24 小时最多一次。"
+              "可在 HL 拼音设置中关闭，或使用 --no-metrics。")
     if not args.no_start:
-        activate(bool(todo))
+        activate(bool(todo) or args.no_metrics)
+    elif args.no_metrics:
+        print("请重启 fcitx5-grid 以应用关闭设置。")
 
 
 if __name__ == "__main__":

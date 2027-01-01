@@ -3,13 +3,13 @@ const fields = ["first", "next4", "later", "cancel"];
 const reply = status => new Response(null, {status});
 export async function receive(req, env) {
   const url = new URL(req.url);
-  if (req.method !== "POST" || url.pathname !== "/v1/mac/r4" || url.search)
+  if (req.method !== "POST" || url.pathname !== "/v1/linux/r4" || url.search)
     return reply(404);
   const size = Number(req.headers.get("content-length"));
   if (!Number.isInteger(size) || size < 1 || size > 128 ||
       req.headers.get("content-type") !== "application/json" ||
       req.headers.has("content-encoding")) return reply(400);
-  if (!(await env.LIMIT.limit({key:"mac-r4"})).success) return reply(429);
+  if (!(await env.LIMIT.limit({key:"linux-r4"})).success) return reply(429);
   const body = await req.json().catch(() => null);
   if (!body || Object.keys(body).length !== fields.length) return reply(400);
   const values = fields.map(k => body[k]);
@@ -51,10 +51,10 @@ export async function archive(env, send=fetch) {
         .bind(id,row.day).run();
       if (!lock.meta.changes) continue;
     }
-    const meta = {id,name:"hl-mac-r4-"+row.day+".json",mimeType:"application/json"};
+    const meta = {id,name:"hl-linux-r4-"+row.day+".json",mimeType:"application/json"};
     if (env.FOLDER_ID) meta.parents = [env.FOLDER_ID];
     const {day,batches,first,next4,later,cancel} = row;
-    const data = JSON.stringify({day,algorithm:"mac-r4",batches,first,next4,later,cancel});
+    const data = JSON.stringify({day,algorithm:"linux-r4",batches,first,next4,later,cancel});
     const body = [JSON.stringify(meta),data].map(x =>
       "--hlbatch\r\nContent-Type: application/json\r\n\r\n"+x+"\r\n").join("")+"--hlbatch--\r\n";
     const res = await send("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {

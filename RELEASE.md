@@ -1,6 +1,8 @@
-# Fcitx 5 Grid 1.0.0 · Fedora 43 / Ubuntu 24.04
+# Fcitx 5 Grid 1.1.0 · Fedora 43 / Ubuntu 24.04
 
 六列卷轴候选窗默认展开。支持方向键换行、行内数字选词、空格上屏和鼠标选择。HL 拼音使用离线词典，提供全拼、简拼和邻键纠错。一次最多读取 120 个候选，普通分页仍按 9 项显示。
+
+本轮使用 HL R4，增加自适应邻键纠错和全拼接简拼组合。候选区保留六列卷轴。更新检查遇到 GitHub API 限流会回退到仓库的发布索引。
 
 ## 一键安装 / 升级
 
@@ -29,13 +31,13 @@ bash install.sh --no-start  # 安装或升级，不切换输入法
 **Fedora 43**
 
 ```bash
-sudo dnf install ./fcitx5-grid-1.0.0-1.fc43.x86_64.rpm ./fcitx5-algo-hl-1.0.0-1.fc43.x86_64.rpm
+sudo dnf install ./fcitx5-grid-1.1.0-1.fc43.x86_64.rpm ./fcitx5-algo-hl-1.1.0-1.fc43.x86_64.rpm
 ```
 
 **Ubuntu 24.04**
 
 ```bash
-sudo apt install ./fcitx5-grid_1.0.0-1ubuntu24.04_amd64.deb ./fcitx5-algo-hl_1.0.0-1ubuntu24.04_amd64.deb
+sudo apt install ./fcitx5-grid_1.1.0-1ubuntu24.04_amd64.deb ./fcitx5-algo-hl_1.1.0-1ubuntu24.04_amd64.deb
 ```
 
 两端都可在应用菜单选择「Fcitx 5 卷轴输入法」或运行：
@@ -62,4 +64,4 @@ fcitx5-grid-check
 
 两套包均在对应发行版的隔离用户空间通过依赖解析和 Xvfb / D-Bus 输入测试，包括 `nihao` 上屏和滚动后选词。未在实体 Niri / Wayland 桌面验证。使用相同的 Ubuntu 24.04 x86_64 构建产物，分别封装为 RPM 和 DEB。软件包未签名，提供 SHA256SUMS。仅下载本机文件时可使用 `sha256sum --ignore-missing -c SHA256SUMS`。
 
-`fcitx5-grid-1.0.0-source.tar.gz` 包含 Fcitx5、Yoga、Wayland 协议、卷轴补丁及打包脚本。HL 算法模块和词典单独以二进制形式分发。
+`fcitx5-grid-1.1.0-source.tar.gz` 包含 Fcitx5、Yoga、Wayland 协议、卷轴补丁及打包脚本。HL 算法模块和词典单独以二进制形式分发。

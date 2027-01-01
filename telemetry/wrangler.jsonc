@@ -1,5 +1,5 @@
 {
-  "name":"hl-ime-metrics",
+  "name":"hl-linux-metrics",
   "main":"worker.js",
   "compatibility_date":"2026-01-01",
   "workers_dev":true,
@@ -7,5 +7,5 @@
   "observability":{"enabled":false},
   "triggers":{"crons":["17 3 * * *"]},
   "ratelimits":[{"name":"LIMIT","namespace_id":"94021","simple":{"limit":60,"period":60}}],
-  "d1_databases":[{"binding":"DB","database_name":"hl-ime-metrics","database_id":"00000000-0000-0000-0000-000000000000"}]
+  "d1_databases":[{"binding":"DB","database_name":"hl-linux-metrics","database_id":"00000000-0000-0000-0000-000000000000"}]
 }

@@ -37,6 +37,15 @@ class Installer(unittest.TestCase):
             release('fcitx5-grid-1.9.1-1.fc43.x86_64.rpm',preview=True),
         ]
 
+    def test_no_metrics_preserves_other_settings(self):
+        path = self.base/"conf/hlime.conf"
+        path.parent.mkdir()
+        path.write_text("AnonymousMetrics=True\nOther=ok\n")
+        with patch.dict(installer.os.environ, FCITX_GRID_CONFIG_HOME=str(self.base)):
+            installer.disable_metrics()
+            installer.disable_metrics()
+        self.assertEqual(path.read_text(),"AnonymousMetrics=False\nOther=ok\n")
+
     def test_upgrade_only_changed_installed_packages(self):
         assets = installer.latest('fedora43',self.releases)
         with patch.object(installer,'installed',side_effect=lambda _,name: {

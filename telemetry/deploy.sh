@@ -23,14 +23,14 @@ if(!keys||Object.keys(keys).length!==4||names.some(k=>typeof keys[k]!=="string"|
   throw Error("Check Drive secret fields");
 NODE
 database_id() {
-  "$wrangler" d1 list --json | node -e 'let d=JSON.parse(require("node:fs").readFileSync(0)); console.log(d.find(x=>x.name==="hl-ime-metrics")?.uuid||"")'
+  "$wrangler" d1 list --json | node -e 'let d=JSON.parse(require("node:fs").readFileSync(0)); console.log(d.find(x=>x.name==="hl-linux-metrics")?.uuid||"")'
 }
 id=$(database_id)
 if [[ -z $id ]]; then
-  "$wrangler" d1 create hl-ime-metrics --update-config=false
+  "$wrangler" d1 create hl-linux-metrics --update-config=false
   id=$(database_id)
 fi
 [[ $id =~ ^[a-fA-F0-9-]{36}$ ]] || exit 1
 sed "s/00000000-0000-0000-0000-000000000000/$id/" wrangler.jsonc >local.jsonc
-"$wrangler" d1 execute hl-ime-metrics -c local.jsonc --remote --file schema.sql --yes
+"$wrangler" d1 execute hl-linux-metrics -c local.jsonc --remote --file schema.sql --yes
 "$wrangler" deploy -c local.jsonc --secrets-file "$2"

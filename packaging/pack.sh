@@ -9,7 +9,7 @@ hl=$(realpath "$3")/opt/fcitx5-grid
 out=$(realpath -m "$4")
 mkdir -p "$out"
 work=$(mktemp -d)
-version=1.0.0
+version=1.1.0
 revision=1
 test "$(uname -m)" = x86_64
 test -e "$core/lib/fcitx5/libclassicui.so"
@@ -109,6 +109,11 @@ for platform in ubuntu24.04 fedora43; do
             license='LicenseRef-HL'
             debdeps='fcitx5-grid (>= 1.0.0), libstdc++6, libc6, libgcc-s1'
             rpmdeps='fcitx5-grid >= 1.0.0'
+            if grep -qx 'Configurable=True' "$hl/share/fcitx5/addon/hlime.conf"; then
+                debdeps+=', libcurl4t64, ca-certificates'
+                rpmdeps+=', libcurl.so.4()(64bit), ca-certificates'
+                summary='HL R4 Pinyin with optional daily anonymous candidate counts'
+            fi
         fi
         stage
         if [[ "$platform" = fedora43 ]]; then rpm_package; else deb; fi

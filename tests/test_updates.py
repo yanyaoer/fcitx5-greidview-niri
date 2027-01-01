@@ -15,6 +15,12 @@ def release(*assets, **flags):
 
 
 class Updates(unittest.TestCase):
+    def test_limit_fallback(self):
+        with patch.object(checker, "api_releases", side_effect=checker.HTTPError("",403,"",{},None)), patch.object(checker,"urlopen") as read:
+            read.return_value.__enter__.return_value.read.return_value = b'[{"assets":[]}]'
+            self.assertEqual(checker.releases(), [{"assets":[]}])
+            self.assertTrue(read.call_args.args[0].endswith("/installer/release-index.json"))
+
     def test_new_engines_and_updates(self):
         releases = [
             release("fcitx5-algo-hl-1.0.2-1.fc43.x86_64.rpm",
