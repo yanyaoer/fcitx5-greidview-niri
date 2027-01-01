@@ -15,11 +15,11 @@ export async function receive(req, env) {
   const values = fields.map(k => body[k]);
   if (!values.every(n => Number.isInteger(n) && n >= 0 && n <= 100) ||
       values.reduce((a,b) => a+b,0) !== 100) return reply(400);
-  await env.DB.prepare(`INSERT INTO totals(day,batches,first,next4,later,cancel)
+  const result = await env.DB.prepare(`INSERT INTO totals(day,batches,first,next4,later,cancel)
     VALUES(date('now'),1,?,?,?,?) ON CONFLICT(day) DO UPDATE SET
     batches=batches+1,first=first+excluded.first,next4=next4+excluded.next4,
-    later=later+excluded.later,cancel=cancel+excluded.cancel`).bind(...values).run();
-  return reply(204);
+    later=later+excluded.later,cancel=cancel+excluded.cancel WHERE batches < 500`).bind(...values).run();
+  return reply(result.meta.changes ? 204 : 429);
 }
 const drive = "https://www.googleapis.com/drive/v3/files";
 async function checked(res) {
@@ -28,11 +28,11 @@ async function checked(res) {
 }
 export async function archive(env, send=fetch) {
   const db = env.DB;
-  await db.prepare("DELETE FROM totals WHERE day < date('now','-30 days')").run();
+  await db.prepare("DELETE FROM totals WHERE day < date('now','-7 days')").run();
   const {results} = await db.prepare(
-    "SELECT * FROM totals WHERE day < date('now') AND batches >= 5 ORDER BY day LIMIT 4"
+    "SELECT * FROM totals WHERE day < date('now') AND batches >= 5 ORDER BY day LIMIT 2"
   ).all();
-  if (!results.length) return;
+  if (!results.length || !env.REFRESH_TOKEN || !env.FOLDER_ID) return;
   const token = await checked(await send("https://oauth2.googleapis.com/token", {
     method:"POST",redirect:"error",body:new URLSearchParams({
       client_id:env.CLIENT_ID, client_secret:env.CLIENT_SECRET,

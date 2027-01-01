@@ -302,7 +302,7 @@ def main():
         print("安装及版本校验完成。")
     addon = Path("/opt/fcitx5-grid/share/fcitx5/addon/hlime.conf")
     if not args.no_metrics and addon.is_file() and "Configurable=True" in addon.read_text():
-        print("HL 匿名统计默认开启，保留已有设置。仅汇总选词位置和取消次数，24 小时最多一次。"
+        print("HL 匿名统计默认开启，保留已有设置。仅汇总选词位置和取消次数，7 天最多一次。"
               "可在 HL 拼音设置中关闭，或使用 --no-metrics。")
     if not args.no_start:
         activate(bool(todo) or args.no_metrics)

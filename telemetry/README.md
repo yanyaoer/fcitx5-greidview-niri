@@ -4,11 +4,11 @@
 
 ## 数据边界
 
-- 只统计显式选词（包括空格确认）及有输入时按 Escape 取消。密码、禁用和标为敏感的输入不参与。每 100 次形成一次汇总，进程退出丢弃未满批次。连续 24 小时最多尝试一次，失败不重发。限频在用户目录的 `.hlime-metrics-last` 中保存上次尝试时间。
+- 只统计显式选词（包括空格确认）及有输入时按 Escape 取消。密码、禁用和标为敏感的输入不参与。每 100 次形成一次汇总，进程退出丢弃未满批次。连续 7 天最多尝试一次，失败不重发。限频在用户目录的 `.hlime-metrics-last` 中保存上次尝试时间。
 - 客户端 POST 到 `/v1/linux/r4`，只含首位、2–5 位、更后位置和取消四个整数。例如 `{"first":80,"next4":10,"later":5,"cancel":5}`。不上传文本、拼音、按键序列、词典、应用名、设备 ID、时间戳、异常栈或调试日志。
 - 请求到达 Cloudflare 时网络层可见来源 IP。Worker 不读取 IP，不启用 Workers Logs，也不保存请求或标识符。上线前检查账户级日志、Logpush、代理设置及 Drive 共享权限。仅允许必要人员访问。
-- D1 按 UTC 日累加。每天 03:17 UTC 处理已结束日期，仅导出至少 5 批的日汇总，最多 4 天一轮。Google Drive 每日一个 JSON 文件，成功后删除对应 D1 行。小样本与失败数据超过 30 天清理。Drive 文件由目录所有者管理，建议 90 天后清理。
-- 5 批不保证来自 5 个不同的人。公开端点无设备鉴权，使用 Cloudflare 每个边缘位置每分钟 60 次的共享限流。无法完全排除伪造统计。该样本偏向活跃用户和当天较早输入，仅适合作为改进线索。首位选择率不能视作考试准确率。
+- D1 按 UTC 日累加。每天 03:17 UTC 处理已结束日期，仅导出至少 5 批的日汇总，最多 2 天一轮。Google Drive 每日一个 JSON 文件，成功后删除对应 D1 行。小样本与失败数据超过 7 天清理。Drive 文件由目录所有者管理，建议 90 天后清理。
+- 5 批不保证来自 5 个不同的人。公开端点无设备鉴权，使用 Cloudflare 每个边缘位置每分钟 6 次的共享限流。每日全局最多接受 500 批，超过后不再更新统计行。D1 仅保留今天与此前七天，按 UTC 日最多 8 行。限流发生在 Worker 内，已到达的请求仍占用账户调用额度。无法完全排除伪造统计。该样本偏向活跃用户和当天较早输入，仅适合作为改进线索。首位选择率不能视作考试准确率。
 
 ## 验证和部署
 
@@ -19,7 +19,7 @@ npm ci
 ./deploy.sh --dry-run
 ```
 
-正式部署时先用 Wrangler 登录目标账户，或在部署机设置 Cloudflare 的环境授权。需要管理 Workers、D1、Cron 和 Workers Secrets 的权限，以及已启用的 workers.dev 子域。
+正式部署时先用 Wrangler 登录目标账户，或在部署机设置 Cloudflare 的环境授权。需要管理 Workers、D1、Cron 和 Workers Secrets 的权限，以及 ime.yadanhe.com 对应自定义域名的绑定权限。
 
 运行 `./login.sh` 会按锁文件安装 Wrangler 并启动设备码登录，`./login.sh --browser` 用于有本地浏览器的机器。已登录时只需 `./login.sh --check`。不需要安装其他 Cloudflare CLI。
 
@@ -39,7 +39,7 @@ chmod 600 "$HOME/.config/hl/client.json"
 ./deploy.sh --deploy "$HOME/.config/hl/drive.json"
 ```
 
-脚本创建或复用 hl-linux-metrics 数据库，执行幂等建表，部署同名 Worker 与 Secrets。首次部署后，用独立测试环境和合成计数验证次日归档、权限与冲突重试。确认后将实际地址传给构建参数 `-DHL_METRICS_URL=https://<worker-host>/v1/linux/r4`。未提供地址时不编入上报模块。算法升级须同步增加版本路由和独立聚合维度，避免混算。
+脚本创建或复用 hl-linux-metrics 数据库，执行幂等建表，部署同名 Worker 与 Secrets。首次部署后，用独立测试环境和合成计数验证次日归档、权限与冲突重试。确认后将实际地址传给构建参数 `-DHL_METRICS_URL=https://ime.yadanhe.com/v1/linux/r4`。未提供地址时不编入上报模块。算法升级须同步增加版本路由和独立聚合维度，避免混算。
 
 [Cloudflare 限流](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) · [Drive 访问范围](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Drive 上传](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
 

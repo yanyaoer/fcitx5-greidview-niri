@@ -16,7 +16,7 @@ A scrollable Classic UI candidate grid for Fcitx5 on Fedora and Niri. [Install t
 
 ## Linux R4 的可选统计
 
-配置正式上报地址的版本默认开启统计，普通离线构建不包含上报模块。统计只发送四档选词与取消的合计数，24 小时最多一批。可以在 HL 拼音设置中关闭，或给安装命令末尾的 `bash` 加 `-s -- --no-metrics`，该偏好跨升级保留。[统计内容与部署](telemetry/README.md)
+配置正式上报地址的版本默认开启统计，普通离线构建不包含上报模块。统计只发送四档选词与取消的合计数，7 天最多一批。可以在 HL 拼音设置中关闭，或给安装命令末尾的 `bash` 加 `-s -- --no-metrics`，该偏好跨升级保留。[统计内容与部署](telemetry/README.md)
 
 ## 一键安装 / 升级
 

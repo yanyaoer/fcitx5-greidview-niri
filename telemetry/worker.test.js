@@ -7,7 +7,7 @@ import {receive,archive} from "./worker.js";
 function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync(new URL("./schema.sql",import.meta.url),"utf8"));
-  return {db,LIMIT:{limit:async()=>({success:true})},DB:{prepare(sql){
+  return {db,REFRESH_TOKEN:"mock",FOLDER_ID:"mock",LIMIT:{limit:async()=>({success:true})},DB:{prepare(sql){
     const q=db.prepare(sql);
     return {args:[],bind(...args){this.args=args;return this},
       run(){return {meta:q.run(...this.args)}},all(){return {results:q.all(...this.args)}}};
@@ -39,7 +39,7 @@ async function daily(n) {
 test("skip small groups and purge old rows",async()=>{
   const e=await daily(4);
   await archive(e,()=>assert.fail("small group"));
-  e.db.exec("UPDATE totals SET day=date('now','-31 days')");
+  e.db.exec("UPDATE totals SET day=date('now','-8 days')");
   await archive(e,()=>assert.fail());
   assert.equal(e.db.prepare("SELECT * FROM totals").get(),undefined);
 });
@@ -71,4 +71,21 @@ test("successful upload clears only closed day",async()=>{
   await archive(e,async url=>Response.json(url.endsWith("/token")?{access_token:"mock"}:
     url.includes("generateIds")?{ids:["a"]}:{id:"a"}));
   assert.equal(e.db.prepare("SELECT sum(batches) n FROM totals").get().n,1);
+});
+
+test("daily cap rejects excess reports without touching counters",async()=>{
+  const e=fixture();
+  assert.equal((await post(e)).status,204);
+  e.db.exec("UPDATE totals SET batches=499");
+  assert.equal((await post(e)).status,204);
+  assert.equal((await post(e)).status,429);
+  const row=e.db.prepare("SELECT * FROM totals").get();
+  assert.equal(row.batches,500);
+  assert.equal(row.first,160);
+});
+test("unconfigured Drive keeps closed aggregates without a network call",async()=>{
+  const e=await daily(5);
+  delete e.REFRESH_TOKEN;
+  await archive(e,()=>assert.fail());
+  assert.equal(e.db.prepare("SELECT batches FROM totals").get().batches,5);
 });
