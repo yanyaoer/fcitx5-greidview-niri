@@ -1,5 +1,40 @@
 [
   {
+    "tag_name": "v1.1.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "digest": "sha256:20c20379893e5ea03ac14c43fd1b9c7146bd88fac4e120591ebf76df4739b6d2",
+        "id": 985282599,
+        "name": "fcitx5-algo-hl-1.1.0-1.fc43.x86_64.rpm",
+        "size": 13943160,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:66e8bda5d60fb337cdfc4aa1501098f6ff6c486cd37a7c10d64af1fc5d25a203",
+        "id": 985282603,
+        "name": "fcitx5-algo-hl_1.1.0-1ubuntu24.04_amd64.deb",
+        "size": 10160796,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:6fdbc50e6085c5ae91662c0bad74d66b444a942d649e9d2fc04b635401c559ad",
+        "id": 985282613,
+        "name": "fcitx5-grid-1.1.0-1.fc43.x86_64.rpm",
+        "size": 4214933,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:6731f9ece09bbb838d7f342b6300165a56ca3d8560239ca60d7443cf31ea274e",
+        "id": 985282582,
+        "name": "fcitx5-grid_1.1.0-1ubuntu24.04_amd64.deb",
+        "size": 2758008,
+        "state": "uploaded"
+      }
+    ]
+  },
+  {
     "assets": [
       {
         "digest": "sha256:481d0ec9de1054dbed25aed8c00ad85ade73a796b583b8412ec61dd159842405",
