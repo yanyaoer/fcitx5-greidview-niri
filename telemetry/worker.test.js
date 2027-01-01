@@ -89,3 +89,23 @@ test("unconfigured Drive keeps closed aggregates without a network call",async()
   await archive(e,()=>assert.fail());
   assert.equal(e.db.prepare("SELECT batches FROM totals").get().batches,5);
 });
+
+test("macOS requires a separate database and never contributes to Linux totals",async()=>{
+  const linux=fixture(), mac=fixture();
+  assert.equal((await post(linux,valid,"/v1/mac/r4")).status,404);
+  linux.MAC_DB=mac.DB;
+  assert.equal((await post(linux,valid,"/v1/mac/r4")).status,204);
+  assert.equal(linux.db.prepare("SELECT * FROM totals").get(),undefined);
+  assert.equal(mac.db.prepare("SELECT batches FROM totals").get().batches,1);
+  mac.db.exec("UPDATE totals SET day=date('now','-1 day'), batches=5");
+  let archived=false;
+  await archive(linux,async (url,opts)=>{
+    if(url.endsWith("/token")) return Response.json({access_token:"mock"});
+    if(url.includes("generateIds")) return Response.json({ids:["macfile"]});
+    assert.match(opts.body,/"algorithm":"mac-r4"/);
+    assert.match(opts.body,/hl-mac-r4-/);
+    archived=true;
+    return Response.json({id:"macfile"});
+  });
+  assert.ok(archived);
+});

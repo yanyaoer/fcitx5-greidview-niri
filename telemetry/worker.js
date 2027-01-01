@@ -3,7 +3,9 @@ const fields = ["first", "next4", "later", "cancel"];
 const reply = status => new Response(null, {status});
 export async function receive(req, env) {
   const url = new URL(req.url);
-  if (req.method !== "POST" || url.pathname !== "/v1/linux/r4" || url.search)
+  const db = url.pathname === "/v1/linux/r4" ? env.DB :
+    url.pathname === "/v1/mac/r4" ? env.MAC_DB : null;
+  if (req.method !== "POST" || !db || url.search)
     return reply(404);
   const size = Number(req.headers.get("content-length"));
   if (!Number.isInteger(size) || size < 1 || size > 128 ||
@@ -15,7 +17,7 @@ export async function receive(req, env) {
   const values = fields.map(k => body[k]);
   if (!values.every(n => Number.isInteger(n) && n >= 0 && n <= 100) ||
       values.reduce((a,b) => a+b,0) !== 100) return reply(400);
-  const result = await env.DB.prepare(`INSERT INTO totals(day,batches,first,next4,later,cancel)
+  const result = await db.prepare(`INSERT INTO totals(day,batches,first,next4,later,cancel)
     VALUES(date('now'),1,?,?,?,?) ON CONFLICT(day) DO UPDATE SET
     batches=batches+1,first=first+excluded.first,next4=next4+excluded.next4,
     later=later+excluded.later,cancel=cancel+excluded.cancel WHERE batches < 500`).bind(...values).run();
@@ -27,7 +29,10 @@ async function checked(res) {
   return res.json();
 }
 export async function archive(env, send=fetch) {
-  const db = env.DB;
+  await exportDaily(env, env.DB, "linux-r4", send);
+  if (env.MAC_DB) await exportDaily(env, env.MAC_DB, "mac-r4", send);
+}
+async function exportDaily(env, db, algorithm, send) {
   await db.prepare("DELETE FROM totals WHERE day < date('now','-7 days')").run();
   const {results} = await db.prepare(
     "SELECT * FROM totals WHERE day < date('now') AND batches >= 5 ORDER BY day LIMIT 2"
@@ -51,10 +56,10 @@ export async function archive(env, send=fetch) {
         .bind(id,row.day).run();
       if (!lock.meta.changes) continue;
     }
-    const meta = {id,name:"hl-linux-r4-"+row.day+".json",mimeType:"application/json"};
+    const meta = {id,name:"hl-"+algorithm+"-"+row.day+".json",mimeType:"application/json"};
     if (env.FOLDER_ID) meta.parents = [env.FOLDER_ID];
     const {day,batches,first,next4,later,cancel} = row;
-    const data = JSON.stringify({day,algorithm:"linux-r4",batches,first,next4,later,cancel});
+    const data = JSON.stringify({day,algorithm,batches,first,next4,later,cancel});
     const body = [JSON.stringify(meta),data].map(x =>
       "--hlbatch\r\nContent-Type: application/json\r\n\r\n"+x+"\r\n").join("")+"--hlbatch--\r\n";
     const res = await send("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {

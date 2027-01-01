@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+/build/
+*.so
+*.dylib
+hl_dict.bin
+drive.json
+client.json

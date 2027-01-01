@@ -1,0 +1,9 @@
+[Addon]
+Name=HL Pinyin
+Name[zh_CN]=HL 拼音
+Category=InputMethod
+Version=@version@
+Library=libhlime
+Type=SharedLibrary
+OnDemand=True
+Configurable=@configurable@

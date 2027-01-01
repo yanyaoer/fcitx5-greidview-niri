@@ -52,3 +52,7 @@ bash packaging/pack.sh "$FCITX_SRC" "$GRID_STAGE" "$DEB_HL_STAGE" "$OUT" "$RPM_H
 ```
 
 两版应使用相同的算法、词典和接收地址。发布前对 RPM 做 DNF 依赖解析，对两种包运行真实输入回归。离线包没有统计模块，发布说明需注明差异。
+
+## macOS 预留入口
+
+Linux 接口使用 DB。只有显式绑定独立 D1 数据库 MAC_DB 并使用 schema.sql 建表后才接受 `/v1/mac/r4`，默认返回 404。两个平台共用边缘限流，分别汇总和归档，文件名含平台。当前部署仅为 Linux 配置 DB，未启用 macOS。启用前应重新核对整个账户的免费额度。
