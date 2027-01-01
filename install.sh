@@ -28,16 +28,29 @@ PACKAGES = ("fcitx5-grid", "fcitx5-algo-hl")
 NAME = r"fcitx5-(?:grid|algo-[a-z0-9][a-z0-9-]{0,47})"
 VER = r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-[0-9]{1,6}"
 FORMATS = {
-    "fedora43": re.compile(rf"({NAME})-({VER})\.fc43\.x86_64\.rpm"),
-    "ubuntu24.04": re.compile(rf"({NAME})_({VER})ubuntu24\.04_amd64\.deb"),
+    "fedora": re.compile(rf"({NAME})-({VER})\.fc([0-9]{{2,3}})\.x86_64\.rpm"),
+    "ubuntu": re.compile(rf"({NAME})_({VER})ubuntu([0-9]{{2}}\.(?:04|10))_amd64\.deb"),
 }
+MINIMUM = {"fedora": (43,), "ubuntu": (24, 4)}
+
+
+def distro(system):
+    match = re.fullmatch(r"(fedora)([0-9]{2,3})|(ubuntu)([0-9]{2}\.(?:04|10))", system)
+    if match:
+        return (match[1] or match[3]), version(match[2] or match[4])
+    raise RuntimeError(f"不支持的发行版 {system}，需要 Fedora 43+ 或 Ubuntu 24.04+")
 
 
 def detect():
     info = platform.freedesktop_os_release()
-    system = info["ID"] + info["VERSION_ID"]
-    if system not in FORMATS or platform.machine() != "x86_64":
-        raise RuntimeError("仅支持 Fedora 43 和 Ubuntu 24.04 的 x86_64 版本")
+    system = info.get("ID", "") + info.get("VERSION_ID", "")
+    arch = platform.machine()
+    if arch not in ("x86_64", "amd64"):
+        raise RuntimeError(f"本机架构为 {arch}，当前仅发布 x86_64 安装包")
+    family, host = distro(system)
+    if host < MINIMUM[family]:
+        raise RuntimeError(f"{system} 版本过低，需要 Fedora 43+ 或 Ubuntu 24.04+")
+    print(f"检测到 {system} ({arch})")
     return system
 
 
@@ -61,41 +74,50 @@ def version(s):
 
 
 def latest(system, data):
+    family, host = distro(system)
     found = {}
+    priority = {}
     for release in data:
         if release["draft"] or release["prerelease"]:
             continue
         for asset in release["assets"]:
-            match = FORMATS[system].fullmatch(asset["name"])
+            match = FORMATS[family].fullmatch(asset["name"])
             if not match or asset["state"] != "uploaded":
                 continue
-            name, v = match.groups()
-            if name not in found or version(v) > version(found[name][0]):
+            name, v, target = match.groups()
+            if not MINIMUM[family] <= version(target) <= host:
+                continue
+            # Prefer the most recent stable package, then the closest build target.
+            rank = (version(v), version(target))
+            if name not in found or rank > priority[name]:
+                priority[name] = rank
                 found[name] = v, asset
     return found
 
 
 def installed(system, pkg):
-    if system == "fedora43":
+    family, host = distro(system)
+    if family == "fedora":
         cmd = ["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", pkg + ".x86_64"]
-        suffix = ".fc43"
+        suffix = r"\.fc([0-9]{2,3})"
     else:
         cmd = ["dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", pkg + ":amd64"]
-        suffix = "ubuntu24.04"
+        suffix = r"ubuntu([0-9]{2}\.(?:04|10))"
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode == 1 and not (BASE / (pkg + ".version")).exists():
         return None
     p.check_returncode()
     raw = p.stdout.strip()
-    if system == "ubuntu24.04":
+    if family == "ubuntu":
         status, raw = raw.split(" ", 1)
         if status in ("not-installed", "config-files"):
             return None
         if status != "installed":
             raise RuntimeError(f"{pkg} 未完成配置，请先修复 dpkg 状态")
-    if not raw.endswith(suffix) or not re.fullmatch(VER, raw[:-len(suffix)]):
+    match = re.fullmatch(f"({VER})" + suffix, raw)
+    if not match or not MINIMUM[family] <= version(match[2]) <= host:
         raise RuntimeError(f"{pkg} 的版本 {raw} 不属于当前发布渠道，停止自动替换")
-    return raw[:-len(suffix)]
+    return match[1]
 
 
 def plan(system, assets):
@@ -114,7 +136,7 @@ def plan(system, assets):
         if current and version(current) >= version(v):
             print(f"{pkg} {current} 已安装，跳过。")
         else:
-            print(f"{pkg}  {current or '未安装'} → {v}")
+            print(f"{pkg}  {current or '未安装'} → {v}  [{asset['name']}]")
             todo.append((pkg, v, asset))
     return todo
 
@@ -139,15 +161,20 @@ def fetch(system, item, directory):
             h.update(block)
     if path.stat().st_size != size or "sha256:" + h.hexdigest() != digest:
         raise RuntimeError(f"{name} 文件校验失败，停止安装")
-    if system == "fedora43":
+    family, host = distro(system)
+    match = FORMATS[family].fullmatch(name)
+    if not match or not MINIMUM[family] <= version(match[3]) <= host:
+        raise RuntimeError("软件包与本机版本不兼容")
+    target = match[3]
+    if family == "fedora":
         fields = subprocess.check_output(
             ["rpm", "-qp", "--qf", "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}", path], text=True)
-        expected = f"{pkg} {v}.fc43 x86_64"
+        expected = f"{pkg} {v}.fc{target} x86_64"
     else:
         fields = " ".join(subprocess.check_output(
             ["dpkg-deb", "-f", path, key], text=True).strip()
             for key in ("Package", "Version", "Architecture"))
-        expected = f"{pkg} {v}ubuntu24.04 amd64"
+        expected = f"{pkg} {v}ubuntu{target} amd64"
     if fields != expected:
         raise RuntimeError(f"{name} 包名、架构或版本不匹配")
     path.chmod(0o644)
@@ -161,7 +188,7 @@ def install(system, todo):
             files = list(workers.map(lambda item: fetch(system, item, directory), todo))
         # APT reads local packages as _apt. Only the installer may modify the directory.
         directory.chmod(0o711)
-        cmd = ["dnf", "-y", "install"] if system == "fedora43" else ["apt-get", "-y", "--no-remove", "install"]
+        cmd = ["dnf", "-y", "install"] if distro(system)[0] == "fedora" else ["apt-get", "-y", "--no-remove", "install"]
         if os.geteuid() != 0:
             cmd = ["sudo", "--"] + cmd
         subprocess.run(cmd + files, check=True)

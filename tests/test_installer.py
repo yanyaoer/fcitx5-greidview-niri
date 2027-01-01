@@ -70,6 +70,32 @@ class Installer(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 installer.detect()
 
+    def test_newer_releases_can_use_previous_builds(self):
+        for family, numbers in [('fedora', ['43', '44', '45']),
+                                ('ubuntu', ['24.04', '24.10', '25.10', '26.04', '26.10'])]:
+            for number in numbers:
+                with self.subTest(family=family, number=number), \
+                        patch.object(installer.platform,'freedesktop_os_release',
+                                     return_value={'ID':family, 'VERSION_ID':number}), \
+                        patch.object(installer.platform,'machine',return_value='x86_64'):
+                    system = installer.detect()
+                    self.assertEqual(set(installer.latest(system,self.releases)),set(installer.PACKAGES) |
+                                     ({'fcitx5-algo-new'} if family == 'fedora' else set()))
+        for family, number in [('ubuntu','22.04'), ('fedora','42'), ('debian','13'), ('fedora','rawhide')]:
+            with patch.object(installer.platform,'freedesktop_os_release',
+                              return_value={'ID':family, 'VERSION_ID':number}), self.assertRaises(RuntimeError):
+                installer.detect()
+
+    def test_exact_target_and_never_newer_target(self):
+        variants = [release('fcitx5-grid-1.0.0-1.fc44.x86_64.rpm',
+                            'fcitx5-grid-9.0.0-1.fc45.x86_64.rpm',
+                            'fcitx5-grid_1.0.0-1ubuntu26.04_amd64.deb',
+                            'fcitx5-grid_9.0.0-1ubuntu26.10_amd64.deb')]
+        for system, target in [('fedora44','.fc44.'), ('fedora43','.fc43.'),
+                               ('ubuntu26.04','ubuntu26.04_'), ('ubuntu25.10','ubuntu24.04_')]:
+            item=installer.latest(system,self.releases+variants)['fcitx5-grid']
+            self.assertIn(target,item[1]['name'])
+
     def test_check_only(self):
         with patch.object(installer.sys,'argv',['installer','--check']), \
                 patch.object(installer,'detect',return_value='fedora43'), \

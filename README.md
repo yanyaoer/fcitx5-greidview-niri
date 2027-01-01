@@ -16,13 +16,13 @@ A scrollable Classic UI candidate grid for Fcitx5 on Fedora and Niri. [Install t
 
 ## 一键安装 / 升级
 
-Fedora 43 和 Ubuntu 24.04 的 x86_64 桌面可用同一条命令。请使用普通用户执行。需要 curl、Python 3 和 sudo。
+Fedora 43+ 和 Ubuntu 24.04+ 的 x86_64 桌面可用同一条命令。请使用普通用户执行。需要 curl、Python 3 和 sudo。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yanyaoer/fcitx5-greidview-niri/installer/install.sh | bash
 ```
 
-首次安装主程序和 HL 拼音，以后只升级有新版本的主包、HL 和已安装的其他算法包。安装器从本仓库的稳定 Release 选包，校验 SHA-256、包名、架构和版本，然后使用 DNF 或 APT 安装。不会降级。安装或升级后，在图形会话启动卷轴输入法，接管当前 Fcitx 实例。不会改写已有的卷轴配置或 Niri 启动项。
+首次安装主程序和 HL 拼音，以后只升级有新版本的主包、HL 和已安装的其他算法包。安装器从本仓库选择同一发行版系列、构建目标不高于本机的最新稳定包，同版本优先匹配本机。较新系统会复用旧目标包，实际兼容性由本机依赖与运行库决定。安装器校验 SHA-256、包名、架构和版本，然后使用 DNF 或 APT 安装。不会降级。安装或升级后，在图形会话启动卷轴输入法，接管当前 Fcitx 实例。不会改写已有的卷轴配置或 Niri 启动项。
 
 想先审阅脚本，可下载附件 `install.sh` 和 `install.sh.sha256`，再执行：
 
