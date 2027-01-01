@@ -56,3 +56,18 @@ bash packaging/pack.sh "$FCITX_SRC" "$GRID_STAGE" "$DEB_HL_STAGE" "$OUT" "$RPM_H
 ## macOS 预留入口
 
 Linux 接口使用 DB。只有显式绑定独立 D1 数据库 MAC_DB 并使用 schema.sql 建表后才接受 `/v1/mac/r4`，默认返回 404。两个平台共用边缘限流，分别汇总和归档，文件名含平台。当前部署仅为 Linux 配置 DB，未启用 macOS。启用前应重新核对整个账户的免费额度。
+
+## 无 Google Drive 的本地归档
+
+在已使用 Wrangler 登录并配置好 D1 的 Linux 用户会话中运行 `./install-export.sh`。如果部署目录与脚本不在同一处，传入部署目录的绝对路径。需要其中已有 local.jsonc 和 node_modules/.bin/wrangler。脚本安装用户级 systemd 服务和定时器，立即执行一次，之后按北京时间 02:15、08:15、14:15、20:15 同步。无需 Google 授权，不调用上报接口。
+
+归档位于 `~/work/hl-ime-log/`，目录权限 700，文件权限 600。daily.csv 按 UTC 日保存批次和四档计数，REPORT.md 分析已结束的日期，sync.json 记录最近成功时间。仅执行只读查询，每次回读当天与前七天。按日期更新，已有历史在 D1 清理后继续保留。停机超过七天可能出现无法补回的日期。缺失日期不作插值。归档不含设备标识、输入串或 API 凭据。数据只供本机分析，勿提交仓库或公开报告。
+
+```sh
+systemctl --user list-timers hl-ime-export.timer
+systemctl --user restart hl-ime-export.service
+cat ~/work/hl-ime-log/REPORT.md
+systemctl --user disable --now hl-ime-export.timer  # 暂停导出
+```
+
+定时同步失败时先检查 `./login.sh --check`。离线测试使用 `python3 -B -m unittest test_export_local`。
