@@ -10,8 +10,9 @@ rpmhl=$(realpath "${5:-$3}")/opt/fcitx5-grid
 out=$(realpath -m "$4")
 mkdir -p "$out"
 work=$(mktemp -d)
-version=1.1.0
-revision=1
+version=${GRID_VERSION:-1.1.0}
+revision=${GRID_REVISION:-1}
+[[ $version =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ && $revision =~ ^[1-9][0-9]{0,5}$ ]] || exit 2
 test "$(uname -m)" = x86_64
 test -e "$core/lib/fcitx5/libclassicui.so"
 test -e "$debhl/lib/fcitx5/libhlime.so"
@@ -36,12 +37,13 @@ stage() {
         install -Dm644 "$core/share/icons/hicolor/scalable/apps/fcitx.svg" "$dest/usr/share/icons/hicolor/scalable/apps/fcitx5-grid.svg"
         install -Dm644 "$repo/packaging/fcitx5-grid.desktop" "$dest/usr/share/applications/fcitx5-grid.desktop"
         install -Dm755 "$repo/packaging/fcitx5-grid" "$dest/usr/bin/fcitx5-grid"
-        install -Dm755 "$repo/packaging/fcitx5-grid-check" "$dest/usr/bin/fcitx5-grid-check"
+        install -Dm755 "$repo/packaging/fcitx5-grid-check" "$base/libexec/fcitx5-grid-check"
+        install -Dm644 "$repo/packaging/linux_release.py" "$base/libexec/linux_release.py"
+        ln -s /opt/fcitx5-grid/libexec/fcitx5-grid-check "$dest/usr/bin/fcitx5-grid-check"
         local unit="$dest/usr/lib/systemd/user"
         mkdir -p "$unit/timers.target.wants"
         install -m644 "$repo"/packaging/fcitx5-grid-update.{service,timer} "$unit"
         ln -s ../fcitx5-grid-update.timer "$unit/timers.target.wants/"
-        echo "$platform" > "$base/share/versions/platform"
     else
         for f in lib/fcitx5/libhlime.so share/fcitx5/{addon,inputmethod}/hlime.conf share/hlime/hl_dict.bin; do
             install -Dm644 "$hl/$f" "$base/$f"

@@ -123,3 +123,17 @@ spawn-at-startup "env" "FCITX_ADDON_DIRS=/home/USER/.local/lib/fcitx5-grid/5.1.2
 
 
 维护者发布新包时同步更新 installer 分支的 `release-index.json`。只写已发布稳定版的 tag_name、draft、prerelease 和安装包元数据（id、name、size、digest、state）。保留各发行版和各独立算法的最新可用版本，不包含登录信息。
+
+## Linux 发布工具维护
+
+安装器与客户端检查器共用 `packaging/linux_release.py`。两者按当前系统版本选取兼容包，优先使用已登录的 GitHub CLI，未登录时使用公开 API，遇到 403 或 429 回退至发布索引。检查器只通知。安装器默认安装主程序和 HL，其余算法仅升级已安装项。
+
+修改共享代码或 `packaging/install.sh.in` 后运行以下命令。仓库中的 `install.sh` 是自包含产物，首次安装时无需额外下载 Python 模块。
+
+```bash
+python3 tools/render_installer.py
+python3 tools/render_installer.py --check
+python3 -B -m unittest discover -s tests
+```
+
+`packaging/pack.sh` 负责打包，将共享模块和检查器一起装入 `/opt/fcitx5-grid/libexec`。发布时通过 `GRID_VERSION` 和 `GRID_REVISION` 指定版本和修订号。
