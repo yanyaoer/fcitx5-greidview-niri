@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Fcitx 5 Grid
+Name[zh_CN]=Fcitx 5 卷轴输入法
+Comment=Start Classic UI with a six-column candidate grid
+Exec=/usr/bin/fcitx5-grid
+Icon=fcitx5-grid
+Type=Application
+Categories=Utility;Accessibility;
+Terminal=false

@@ -8,7 +8,7 @@ index 5c37452..71974d7 100644
                                         _("Vertical Candidate List"), false};
 +    Option<bool> expandableCandidates{this, "ExpandableCandidates",
 +                                      _("Show an expandable candidate grid"),
-+                                      false};
++                                      true};
      Option<bool> useWheelForPaging{
          this, "WheelForPaging", _("Use mouse wheel to go to prev or next page"),
          true};

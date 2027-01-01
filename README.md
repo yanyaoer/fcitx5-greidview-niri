@@ -1,8 +1,12 @@
 # fcitx5-greidview-niri
 
-给 Fedora 上的 Fcitx5 Classic UI 加一个适合 Niri 的卷轴候选窗。它使用 Fcitx5 已有的 Rime 引擎和候选列表。
+给 Fedora 上的 Fcitx5 Classic UI 加一个适合 Niri 的卷轴候选窗。支持提供批量候选的引擎。发布包可单独安装 HL 拼音。
 
-A scrollable Classic UI candidate grid for Fcitx5 on Fedora and Niri. The repository ships a source patch against Fcitx5 5.1.21.
+A scrollable Classic UI candidate grid for Fcitx5 on Fedora and Niri. [Install the release packages](RELEASE.md) or build the Classic UI patch for Fcitx 5.1.21.
+
+[下载 RPM / DEB](https://github.com/yanyaoer/fcitx5-greidview-niri/releases/latest) · [安装、启动和更新](RELEASE.md)
+
+下方旧版手动安装步骤仅供源码构建用户使用，安装发布包后请直接运行 `fcitx5-grid -d`。
 
 ![长句自动换行和六列候选](screenshots/wrapped-candidate.png)
 
@@ -73,6 +77,17 @@ spawn-at-startup "env" "FCITX_ADDON_DIRS=/home/USER/.local/lib/fcitx5-grid/5.1.2
 如果也会通过应用启动器直接运行 `fcitx5`，可将相同的 `FCITX_ADDON_DIRS` 写入 Niri 的 `environment { … }` 块，让启动器继承插件路径。
 
 要恢复系统候选窗，将 `ExpandableCandidates` 改为 `False`，去掉上面添加的启动环境设置，再执行 `env -u FCITX_ADDON_DIRS fcitx5 -r -d`。
+
+## 发布和更新约定
+
+发布主包使用 `fcitx5-grid`，可独立增量发布的输入引擎使用 `fcitx5-algo-<id>`。每个包在 `/opt/fcitx5-grid/share/versions/<包名>.version` 写入 `主.次.修订-构建号`，换二进制或词典必须提升版本。检查程序扫描最近 300 个稳定及预发布条目中的稳定版本，按平台和包名去重。使用以下命名格式：
+
+- `fcitx5-algo-hl-1.0.0-1.fc43.x86_64.rpm`
+- `fcitx5-algo-hl_1.0.0-1ubuntu24.04_amd64.deb`
+
+使用 `python3 -B -m unittest discover -s tests` 检查版本比较、跨平台过滤和通知逻辑。检查器只提示用户前往 Releases 获取新包，不会自动加载第三方代码。
+
+发布构建使用 [Fcitx5 5.1.21](https://github.com/fcitx/fcitx5/tree/1319952f284eae17a36cba9e800843ca61a163c1)、其固定的 Yoga 子模块和 [Wayland Protocols 1.46](https://github.com/wayland-mirror/wayland-protocols/tree/6141e1154303dadd5c3e480bc4a16e26f1dcb2af)。解压完整源码归档后，运行 `bash packaging/build-grid.sh fcitx5 wayland-protocols out`。需要 C++20、CMake、Ninja 和下述图形开发依赖。主包安装树生成在 `out/stage`。打包时另行提供已授权的 HL 安装树，执行 `bash packaging/pack.sh fcitx5 out/stage /path/to/hl-stage dist`，需要 rpmbuild 和 dpkg-deb。主程序和 HL 使用独立的包版本。
 
 ## 来源与许可
 

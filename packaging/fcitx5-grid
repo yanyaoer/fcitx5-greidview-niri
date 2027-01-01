@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+base=/opt/fcitx5-grid
+export FCITX_CONFIG_HOME="${FCITX_GRID_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5-grid}"
+export FCITX_ADDON_DIRS="$base/lib/fcitx5:${FCITX_ADDON_DIRS:-/usr/lib64/fcitx5:/usr/lib/x86_64-linux-gnu/fcitx5}"
+export FCITX_DATA_DIRS="$base/share/fcitx5:${FCITX_DATA_DIRS:-/usr/local/share/fcitx5:/usr/share/fcitx5}"
+case "${1:-}" in
+  -v|--version|-h|--help) exec "$base/bin/fcitx5" "$@" ;;
+esac
+if [ ! -e "$FCITX_CONFIG_HOME/profile" ] && [ -f "$base/share/fcitx5/inputmethod/hlime.conf" ]; then
+    # Do not rewrite a customized profile or expose a partially written file.
+    (
+        umask 077
+        mkdir -p "$FCITX_CONFIG_HOME"
+        tmp=$(mktemp "$FCITX_CONFIG_HOME/.profile.XXXXXX")
+        trap 'rm -- "$tmp"' EXIT
+        cat "$base/share/hlime/default-profile" > "$tmp"
+        ln "$tmp" "$FCITX_CONFIG_HOME/profile" 2>/dev/null || test -f "$FCITX_CONFIG_HOME/profile"
+    )
+fi
+exec "$base/bin/fcitx5" -r -u classicui "$@"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check GitHub Releases for Fcitx 5 Grid and input engine updates
+ConditionPathExists=!%h/.config/fcitx5-grid/no-update-check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/fcitx5-grid-check --notify
+TimeoutStartSec=120
+NoNewPrivileges=yes

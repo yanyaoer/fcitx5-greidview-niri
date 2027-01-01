@@ -1,0 +1,104 @@
+#!/usr/bin/python3
+"""Detect new engines and updated native packages without downloading binaries."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.request import Request, urlopen
+
+REPO = "yanyaoer/fcitx5-greidview-niri"
+API = f"https://api.github.com/repos/{REPO}/releases"
+RELEASES = f"https://github.com/{REPO}/releases"
+BASE = Path("/opt/fcitx5-grid/share/versions")
+NAME = r"fcitx5-(?:grid|algo-[a-z0-9][a-z0-9-]{0,47})"
+VERSION = r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"
+FORMATS = {
+    "fedora43": re.compile(rf"({NAME})-({VERSION})-([0-9]+)\.fc43\.x86_64\.rpm"),
+    "ubuntu24.04": re.compile(rf"({NAME})_({VERSION})-([0-9]+)ubuntu24\.04_amd64\.deb"),
+}
+
+
+def releases():
+    for page in range(1, 11):
+        req = Request(f"{API}?per_page=30&page={page}", headers={
+            "Accept": "application/vnd.github+json", "User-Agent": "fcitx5-grid-check/1"})
+        with urlopen(req, timeout=10) as response:
+            data = json.loads(response.read(8 * 1024 * 1024))
+        if not isinstance(data, list):
+            raise ValueError("Invalid release list")
+        yield from data
+        if len(data) < 30:
+            return
+    raise ValueError("Too many release pages")
+
+
+def version(value):
+    return tuple(map(int, re.split(r"[.-]", value)))
+
+
+def available(data, platform):
+    newest = {}
+    for release in data:
+        if release.get("draft") or release.get("prerelease"):
+            continue
+        for asset in release["assets"]:
+            if asset.get("state") != "uploaded":
+                continue
+            match = FORMATS[platform].fullmatch(asset["name"])
+            if not match:
+                continue
+            name, ver, build = match.groups()
+            candidate = ver + "-" + build
+            if name not in newest or version(candidate) > version(newest[name]):
+                newest[name] = candidate
+    return newest
+
+
+def changes(current, latest):
+    return {name: ver for name, ver in sorted(latest.items())
+            if name not in current or version(ver) > version(current[name])}
+
+
+def save(path, updates):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        json.dump(updates, f, sort_keys=True)
+    os.replace(f.name, path)
+
+
+def check(notify):
+    platform = (BASE / "platform").read_text().strip()
+    current = {p.stem: p.read_text().strip() for p in BASE.glob("*.version")}
+    updates = changes(current, available(releases(), platform))
+    path = Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state") / "fcitx5-grid/notified.json"
+    try:
+        previous = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        previous = {}
+    messages = [f"{name}: {current.get(name, '新增')} → {ver}" for name, ver in updates.items()]
+    if messages:
+        print("\n".join(messages), RELEASES, sep="\n")
+    elif not notify:
+        print("未发现新的兼容包。")
+    if notify and previous != updates:
+        if messages:
+            if not shutil.which("notify-send"):
+                raise RuntimeError("notify-send unavailable")
+            subprocess.run(["notify-send", "Fcitx 5 卷轴输入法有新版本或新算法",
+                            "\n".join(messages + [RELEASES])], timeout=15, check=True)
+        save(path, updates)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--notify", action="store_true", help="notify once per update")
+    try:
+        check(parser.parse_args().notify)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"检查失败，保留现有安装和通知状态。{exc}", file=sys.stderr)
+        sys.exit(1)

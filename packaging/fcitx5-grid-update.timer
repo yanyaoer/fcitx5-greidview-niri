@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for new Fcitx 5 Grid engines and releases daily
+
+[Timer]
+OnStartupSec=5min
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
