@@ -4,6 +4,10 @@
 
 本轮使用 HL R4，增加自适应邻键纠错和全拼接简拼组合。候选区保留六列卷轴。更新检查遇到 GitHub API 限流会回退到仓库的发布索引。
 
+## 统计设置
+
+本版默认启用匿名统计。每批只汇总 100 次显式选词或取消，分为首位、第二到第五位、第五位之后和取消四组。24 小时最多尝试一次，失败丢弃。不会发送输入内容、拼音、应用名或设备 ID。可在 HL 拼音设置中关闭，或在安装命令末尾把 `bash` 改为 `bash -s -- --no-metrics`。升级保留原偏好。也可以在 `~/.config/fcitx5-grid/conf/hlime.conf` 顶层设 `AnonymousMetrics=False` 并重启。详细说明见[统计与保留期限](telemetry/README.md)。
+
 ## 一键安装 / 升级
 
 Fedora 43+ 和 Ubuntu 24.04+ 的 x86_64 桌面可用同一条命令。请使用普通用户执行。需要 curl、Python 3 和 sudo。
@@ -62,6 +66,6 @@ fcitx5-grid-check
 
 ## 验证与限制
 
-两套包均在对应发行版的隔离用户空间通过依赖解析和 Xvfb / D-Bus 输入测试，包括 `nihao` 上屏和滚动后选词。未在实体 Niri / Wayland 桌面验证。使用相同的 Ubuntu 24.04 x86_64 构建产物，分别封装为 RPM 和 DEB。软件包未签名，提供 SHA256SUMS。仅下载本机文件时可使用 `sha256sum --ignore-missing -c SHA256SUMS`。
+两套包均在对应发行版的隔离用户空间通过依赖解析和 Xvfb / D-Bus 输入测试，包括 `nihao` 上屏和滚动后选词。未在实体 Niri / Wayland 桌面验证。主程序使用相同的 Ubuntu 24.04 x86_64 构建产物。HL 分别链接 Fedora 和 Ubuntu 的 libcurl。软件包未签名，提供 SHA256SUMS。仅下载本机文件时可使用 `sha256sum --ignore-missing -c SHA256SUMS`。
 
 `fcitx5-grid-1.1.0-source.tar.gz` 包含 Fcitx5、Yoga、Wayland 协议、卷轴补丁及打包脚本。HL 算法模块和词典单独以二进制形式分发。

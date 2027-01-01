@@ -5,7 +5,8 @@ umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd)
 src=$(realpath "$1")
 core=$(realpath "$2")/opt/fcitx5-grid
-hl=$(realpath "$3")/opt/fcitx5-grid
+debhl=$(realpath "$3")/opt/fcitx5-grid
+rpmhl=$(realpath "${5:-$3}")/opt/fcitx5-grid
 out=$(realpath -m "$4")
 mkdir -p "$out"
 work=$(mktemp -d)
@@ -13,7 +14,13 @@ version=1.1.0
 revision=1
 test "$(uname -m)" = x86_64
 test -e "$core/lib/fcitx5/libclassicui.so"
-test -e "$hl/lib/fcitx5/libhlime.so"
+test -e "$debhl/lib/fcitx5/libhlime.so"
+test -e "$rpmhl/lib/fcitx5/libhlime.so"
+# Fedora libcurl does not export Ubuntu's CURL_OPENSSL_4 symbol version.
+if grep -aq 'CURL_OPENSSL_4' "$rpmhl/lib/fcitx5/libhlime.so"; then
+    echo "Pass the Fedora-linked HL staging directory as argument 5" >&2
+    exit 1
+fi
 
 stage() {
     local base="$dest/opt/fcitx5-grid"
@@ -97,6 +104,8 @@ SPEC
     cp "$top/RPMS/x86_64/"*.rpm "$out/"
 }
 for platform in ubuntu24.04 fedora43; do
+    hl=$debhl
+    if [[ "$platform" = fedora43 ]]; then hl=$rpmhl; fi
     for pkg in fcitx5-grid fcitx5-algo-hl; do
         dest="$work/$platform-$pkg"
         if [[ "$pkg" = fcitx5-grid ]]; then

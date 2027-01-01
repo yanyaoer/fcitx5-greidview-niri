@@ -42,3 +42,13 @@ chmod 600 "$HOME/.config/hl/client.json"
 脚本创建或复用 hl-linux-metrics 数据库，执行幂等建表，部署同名 Worker 与 Secrets。首次部署后，用独立测试环境和合成计数验证次日归档、权限与冲突重试。确认后将实际地址传给构建参数 `-DHL_METRICS_URL=https://<worker-host>/v1/linux/r4`。未提供地址时不编入上报模块。算法升级须同步增加版本路由和独立聚合维度，避免混算。
 
 [Cloudflare 限流](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) · [Drive 访问范围](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Drive 上传](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
+
+## Linux 打包
+
+对外发布时使用单独的 Fedora 和 Ubuntu HL 安装树，保留各发行版自己的 libcurl ABI。打包命令在仓库根目录执行，参数依次为 Fcitx 源码、主程序安装树、Ubuntu HL 安装树、输出目录和 Fedora HL 安装树。
+
+```sh
+bash packaging/pack.sh "$FCITX_SRC" "$GRID_STAGE" "$DEB_HL_STAGE" "$OUT" "$RPM_HL_STAGE"
+```
+
+两版应使用相同的算法、词典和接收地址。发布前对 RPM 做 DNF 依赖解析，对两种包运行真实输入回归。离线包没有统计模块，发布说明需注明差异。
