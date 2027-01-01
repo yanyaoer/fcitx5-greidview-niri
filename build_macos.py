@@ -24,7 +24,9 @@ SDK_HASH = {
 
 def config(name, ver, metrics):
     template = ROOT / "desktop/fcitx" / (name + ".conf.in")
-    return template.read_text().replace("@version@", ver).replace("@configurable@", str(metrics)).encode()
+    return (template.read_text().replace("@version@", ver)
+            .replace("@configurable@", str(metrics))
+            .replace("@hl_icon@", "fcitx-pinyin").encode())
 
 
 def package(out, arch, ver, module, dictionary, metrics=False):

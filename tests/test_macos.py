@@ -33,6 +33,7 @@ class MacPlugin(unittest.TestCase):
         mac.install(self.prefix, self.config, self.files, self.ver, **kwargs)
 
     def test_metrics_config(self):
+        self.assertIn(b"Icon=fcitx-pinyin", self.files[mac.IM])
         self.assertIn(b"Configurable=False", self.files[mac.ADDON])
         build.package(self.out, "arm64", self.ver, self.files[mac.MODULE],
                       self.files[mac.DICT], metrics=True)

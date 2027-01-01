@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32">
+  <title>HL Pinyin</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#4655df"/>
+      <stop offset="1" stop-color="#222567"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#tile)"/>
+  <path fill="#fff" d="M4 8h4v6h4V8h4v16h-4v-6H8v6H4z"/>
+  <path fill="#78f5db" d="M20 8h4v12h4v4h-8z"/>
+</svg>
