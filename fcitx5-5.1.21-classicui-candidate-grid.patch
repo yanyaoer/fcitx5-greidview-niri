@@ -1,5 +1,5 @@
 diff --git a/src/ui/classic/classicui.h b/src/ui/classic/classicui.h
-index 5c37452..71974d7 100644
+index 5c37452..76713b1 100644
 --- a/src/ui/classic/classicui.h
 +++ b/src/ui/classic/classicui.h
 @@ -119,6 +119,9 @@ FCITX_CONFIGURATION(
@@ -12,6 +12,15 @@ index 5c37452..71974d7 100644
      Option<bool> useWheelForPaging{
          this, "WheelForPaging", _("Use mouse wheel to go to prev or next page"),
          true};
+@@ -165,7 +168,7 @@ FCITX_CONFIGURATION(
+         themeDark{this, "DarkTheme", _("Dark Theme"), "default-dark"};
+     Option<bool> useDarkTheme{this, "UseDarkTheme",
+                               _("Follow system light/dark color scheme"),
+-                              false};
++                              true};
+     Option<bool> useAccentColor{
+         this, "UseAccentColor",
+         _("Follow system accent color if it is supported by theme and desktop"),
 diff --git a/src/ui/classic/inputwindow.cpp b/src/ui/classic/inputwindow.cpp
 index 7527556..152d6a4 100644
 --- a/src/ui/classic/inputwindow.cpp
