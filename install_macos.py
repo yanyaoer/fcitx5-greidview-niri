@@ -153,7 +153,7 @@ def install(prefix, config, files, ver, force=False, plugin_only=False, check=Fa
             changes[settings] = ("AnonymousMetrics=False\n" + "\n".join(lines)).encode()
         disabled = no_metrics or re.search(r"(?im)^\s*AnonymousMetrics\s*=\s*(false|0)\s*$", current)
         print("HL 匿名统计已关闭" if disabled else
-              "HL 匿名统计默认开启。仅上报选词位置与取消的汇总，每 7 天最多一次。"
+              "HL 匿名统计默认开启。仅上报选词位置与取消的汇总，每 24 小时最多一次。"
               "在 HL 拼音设置关闭，或使用 --no-metrics。")
     changes[marker] = files[META]
     previous = {p: p.read_bytes() if p.exists() else None for p in changes}

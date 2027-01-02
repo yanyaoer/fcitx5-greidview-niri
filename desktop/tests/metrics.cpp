@@ -21,8 +21,9 @@ int main() {
     std::atomic<std::time_t> next{0};
     bool ok = hl::reserveAttempt(file, 1000000, next) && !hl::reserveAttempt(file, 999999, next);
     next.store(0);
-    ok = ok && !hl::reserveAttempt(file, 1604799, next) && next == 1604800
-        && hl::reserveAttempt(file, 1604800, next);
+    ok = ok && !hl::reserveAttempt(file, 1086399, next) && next == 1086400
+        && hl::reserveAttempt(file, 1086400, next) && next == 1172800
+        && !hl::reserveAttempt(file, 1086400, next);
     std::filesystem::remove_all(path);
     return ok ? 0 : 4;
 }

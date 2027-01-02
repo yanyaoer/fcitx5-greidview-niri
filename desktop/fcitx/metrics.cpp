@@ -8,9 +8,9 @@
 #include <memory>
 
 namespace hl {
-constexpr int interval = 7 * 86400;
+constexpr int interval = 86400;
 
-// Save only the last attempt. A failed request also consumes the weekly budget.
+// Save only the last attempt. A failed request also consumes the daily budget.
 bool reserveAttempt(const std::string &path, std::time_t now, std::atomic<std::time_t> &next) {
     int fd = open(path.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return false;

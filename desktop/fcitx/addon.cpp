@@ -93,7 +93,7 @@ struct HlimeState : public fcitx::InputContextProperty {
 #ifdef HL_METRICS_URL
 FCITX_CONFIGURATION(Options,
     fcitx::Option<bool> metrics{this, "AnonymousMetrics",
-        "匿名统计选词位置和取消次数（每七天最多一次） / Anonymous usage counts", true};);
+        "匿名统计选词位置和取消次数（每 24 小时最多一次） / Anonymous usage counts", true};);
 constexpr char configFile[] = "conf/hlime.conf";
 
 // If writing Fcitx preferences failed, honor a separate opt-out across restarts.

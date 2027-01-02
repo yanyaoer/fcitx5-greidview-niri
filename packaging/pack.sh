@@ -123,7 +123,7 @@ for platform in ubuntu24.04 fedora43; do
             if grep -qx 'Configurable=True' "$hl/share/fcitx5/addon/hlime.conf"; then
                 debdeps+=', libcurl4t64, ca-certificates'
                 rpmdeps+=', libcurl.so.4()(64bit), ca-certificates'
-                summary='HL R4 Pinyin with optional weekly anonymous candidate counts'
+                summary='HL R4 Pinyin with optional daily anonymous candidate counts'
             fi
         fi
         stage
