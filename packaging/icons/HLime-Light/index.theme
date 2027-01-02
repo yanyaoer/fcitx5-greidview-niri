@@ -1,0 +1,13 @@
+[Icon Theme]
+Name=HLime Light
+Comment=HL Pinyin on Adwaita
+Inherits=Adwaita,hicolor
+Example=hlime
+Directories=scalable/apps
+
+[scalable/apps]
+Size=32
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Applications
