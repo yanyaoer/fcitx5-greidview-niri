@@ -1,5 +1,5 @@
 #!/bin/bash
-# Inputs are clean DESTDIR staging trees. Only the HL module, its configs and dictionary are distributed.
+# Inputs are clean DESTDIR staging trees. Only the HL module, its configs, icon and dictionary are distributed.
 set -euo pipefail
 umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,6 +48,18 @@ stage() {
         for f in lib/fcitx5/libhlime.so share/fcitx5/{addon,inputmethod}/hlime.conf share/hlime/hl_dict.bin; do
             install -Dm644 "$hl/$f" "$base/$f"
         done
+        if ! grep -qx 'Icon=hlime' "$base/share/fcitx5/inputmethod/hlime.conf"; then
+            echo "Rebuild the HL staging tree with the hlime icon: $hl" >&2
+            exit 1
+        fi
+        local icons="$dest/usr/share/icons" assets="$hl/share/icons/hicolor/scalable/apps"
+        install -Dm644 "$assets/hlime.svg" "$icons/hicolor/scalable/apps/hlime.svg"
+        local mode
+        for mode in Dark Light; do
+            install -Dm644 "$repo/packaging/icons/HLime-$mode/index.theme" "$icons/HLime-$mode/index.theme"
+        done
+        install -Dm644 "$assets/hlime.svg" "$icons/HLime-Dark/scalable/apps/hlime.svg"
+        install -Dm644 "$assets/hlime-light.svg" "$icons/HLime-Light/scalable/apps/hlime.svg"
         chmod 755 "$base/lib/fcitx5/libhlime.so"
         install -m644 "$repo/packaging/default-profile" "$base/share/hlime/"
         install -m644 "$repo/packaging/HL-NOTICE" "$base/share/hlime/"
@@ -100,7 +112,8 @@ SPEC
     if [[ "$pkg" = fcitx5-grid ]]; then
         printf '%s\n' '/opt/fcitx5-grid' '/usr/bin/fcitx5-grid*' '/usr/share/applications/fcitx5-grid.desktop' '/usr/share/icons/hicolor/scalable/apps/fcitx5-grid.svg' '/usr/lib/systemd/user/fcitx5-grid-update.*' '/usr/lib/systemd/user/timers.target.wants/fcitx5-grid-update.timer' >> "$top/SPECS/p.spec"
     else
-        printf '%s\n' '/opt/fcitx5-grid/lib/fcitx5/libhlime.so' '/opt/fcitx5-grid/share/fcitx5/addon/hlime.conf' '/opt/fcitx5-grid/share/fcitx5/inputmethod/hlime.conf' '/opt/fcitx5-grid/share/hlime' '/opt/fcitx5-grid/share/versions/fcitx5-algo-hl.version' >> "$top/SPECS/p.spec"
+        printf '%s\n' '/opt/fcitx5-grid/lib/fcitx5/libhlime.so' '/opt/fcitx5-grid/share/fcitx5/addon/hlime.conf' '/opt/fcitx5-grid/share/fcitx5/inputmethod/hlime.conf' '/opt/fcitx5-grid/share/hlime' '/opt/fcitx5-grid/share/versions/fcitx5-algo-hl.version' '/usr/share/icons/hicolor/scalable/apps/hlime.svg' \
+            '/usr/share/icons/HLime-Dark' '/usr/share/icons/HLime-Light' >> "$top/SPECS/p.spec"
     fi
     rpmbuild --define "_topdir $top" --define "_buildhost localhost" -bb "$top/SPECS/p.spec"
     cp "$top/RPMS/x86_64/"*.rpm "$out/"

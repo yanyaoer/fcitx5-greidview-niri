@@ -25,3 +25,15 @@ DESTDIR="$work/stage" cmake --install "$work/build" --strip
 - 在仓库根目录运行 `python3 -B -m unittest discover -s tests` 验证安装和更新。进入 telemetry 目录运行 `npm test` 验证服务端逻辑。
 - CTest 覆盖选词、跨页选择、取消、敏感输入、平台接收地址和偏好保存。仅开启统计时编译传输模块与统计单元测试。
 - 外部算法仓库可独立编译。适配器通过头文件调用算法，构建和安装不会改写算法目录，也不修改 Android 的应用、依赖或权限。
+
+## DMS 深浅图标
+
+Linux HL 包提供两个仅包含 `hlime` 的图标主题，其他图标继承 Adwaita 和 hicolor。使用 Adwaita 的 DMS 用户可在图标设置中启用按深浅模式切换，也可执行以下命令。设置影响当前用户的桌面图标主题，使用其他图标包时请先确认是否要切换。
+
+```sh
+dms ipc call settings set iconThemeLight HLime-Light
+dms ipc call settings set iconThemeDark HLime-Dark
+dms ipc call settings set iconThemePerMode true
+```
+
+安装包不改写用户设置。未启用主题切换时，hicolor 提供深底图标。要恢复 DMS 默认设置，关闭按模式切换并将两项图标主题设回 System Default。

@@ -1,7 +1,7 @@
 [InputMethod]
 Name=HL Pinyin
 Name[zh_CN]=HL 拼音
-Icon=fcitx-pinyin
+Icon=@hl_icon@
 Label=HL
 LangCode=zh_CN
 Addon=hlime
